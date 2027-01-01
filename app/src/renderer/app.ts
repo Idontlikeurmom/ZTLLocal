@@ -101,14 +101,14 @@ function titlebar(): HTMLElement {
     themeBtn.dataset.tip = t === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
     themeBtn.setAttribute('aria-label', themeBtn.dataset.tip);
   };
-  themeBtn.addEventListener('click', () => setThemePref(effectiveTheme() === 'dark' ? 'light' : 'dark'));
+  themeBtn.disabled = true;
   onTheme(renderTheme);
   renderTheme();
   render();
   void send({ type: 'hello' });
   pcBtn.append(pcIc);
   const mark = h('span', { class: 'brand-mark' }, logo(20));
-  const word = h('span', { class: 'brand-name' }, 'Local', h('b', null, 'Maxxer'));
+  const word = h('span', { class: 'brand-name' }, 'ZTL', h('b', null, 'Local'));
   return h('header', { class: 'titlebar' }, h('div', { class: 'brand' }, mark, word), h('div', { class: 'tb-spacer' }), pill, pcBtn, themeBtn);
 }
 document.documentElement.classList.add(`os-${window.lmx.platform === 'darwin' ? 'mac' : window.lmx.platform === 'win32' ? 'win' : 'linux'}`);
