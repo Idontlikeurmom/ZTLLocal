@@ -113,9 +113,9 @@ function saveSettings(s: Settings): void {
 
 function defaultModelsDir(): string {
   if (!app.isPackaged) return process.env.LMX_MODELS ? path.resolve(process.env.LMX_MODELS) : path.resolve(__dirname, '..', '..', '..', 'models');
-  if (process.platform === 'win32') return path.join(process.env.LOCALAPPDATA ?? app.getPath('userData'), 'LocalMaxxer', 'models');
-  if (process.platform === 'darwin') return path.join(app.getPath('home'), 'Library', 'Application Support', 'LocalMaxxer', 'models');
-  return path.join(process.env.XDG_DATA_HOME || path.join(app.getPath('home'), '.local', 'share'), 'LocalMaxxer', 'models');
+  if (process.platform === 'win32') return path.join(process.env.LOCALAPPDATA ?? app.getPath('userData'), 'ZTLLocal', 'models');
+  if (process.platform === 'darwin') return path.join(app.getPath('home'), 'Library', 'Application Support', 'ZTLLocal', 'models');
+  return path.join(process.env.XDG_DATA_HOME || path.join(app.getPath('home'), '.local', 'share'), 'ZTLLocal', 'models');
 }
 
 let settings: Settings = {};
@@ -222,7 +222,7 @@ function saveRoots(kind: 'Videos' | 'Images'): string[] {
   if (process.env.LMX_SAVED) return [path.join(process.env.LMX_SAVED, kind)];
   return ['home', 'documents', 'userData'].flatMap((n) => {
     try {
-      return [path.join(app.getPath(n as 'home'), n === 'userData' ? 'saved' : 'LocalMaxxer', kind)];
+      return [path.join(app.getPath(n as 'home'), n === 'userData' ? 'saved' : 'ZTLLocal', kind)];
     } catch {
       return [];
     }
@@ -379,7 +379,7 @@ function keepPage(html: string): string {
 }
 
 function defaultWorkspace(): string {
-  const dir = path.join(app.getPath('documents'), 'LocalMaxxer');
+  const dir = path.join(app.getPath('documents'), 'ZTLLocal');
   try {
     fsSync.mkdirSync(dir, { recursive: true });
   } catch {
@@ -457,7 +457,7 @@ function createWindow(): void {
     minWidth: 980,
     minHeight: 660,
     show: false,
-    title: 'LocalMaxxer',
+    title: 'ZTLLocal',
     ...(iconFile ? { icon: iconFile } : {}),
     backgroundColor: first.back,
     titleBarStyle: mac ? 'hiddenInset' : 'hidden',
@@ -624,8 +624,8 @@ function startEngine(): void {
   engine.start();
 }
 
-app.setName('LocalMaxxer');
-if (process.platform === 'win32') app.setAppUserModelId('LocalMaxxer');
+app.setName('ZTLLocal');
+if (process.platform === 'win32') app.setAppUserModelId('ZTLLocal');
 app.commandLine.appendSwitch('disable-features', 'MediaRouter,DialMediaRouteProvider,CastMediaRouteProvider,WebRtcHideLocalIpsWithMdns,GlobalMediaControls');
 app.commandLine.appendSwitch('force-webrtc-ip-handling-policy', 'disable_non_proxied_udp');
 const PURGE_FLAG = (): string => path.join(app.getPath('userData'), 'purge-local-storage');
@@ -1075,7 +1075,7 @@ ipcMain.handle('lmx:videoPrefs', (e, p: unknown) => {
     });
     ipcMain.handle('lmx:botFolder', async (e, id: unknown, name: unknown) => {
       if (!fromOurUI(e.senderFrame?.url) || typeof id !== 'string' || typeof name !== 'string') return null;
-      const root = path.join(app.getPath('documents'), 'LocalMaxxer', 'MaxxBot');
+      const root = path.join(app.getPath('documents'), 'ZTLLocal', 'MaxxBot');
       const plain = name.replace(/[^\p{L}\p{N} _-]/gu, '').trim().slice(0, 40) || 'Bot';
       for (let i = 1; i < 200; i++) {
         const dir = path.join(root, i === 1 ? plain : `${plain} ${i}`);
