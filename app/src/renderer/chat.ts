@@ -253,8 +253,8 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     return p;
   }
   let agentCfg: AgentSettings | null = null;
-  type CloudProvider = 'local' | 'openrouter' | 'nvidia';
-  let cloudCfg: { provider: CloudProvider; model: string; openrouterConfigured: boolean; nvidiaConfigured: boolean } = { provider: 'local', model: '', openrouterConfigured: false, nvidiaConfigured: false };
+  type CloudProvider = 'local' | 'openrouter' | 'nvidia' | 'custom';
+  let cloudCfg: { provider: CloudProvider; model: string; openrouterConfigured: boolean; nvidiaConfigured: boolean; customConfigured: boolean; customName: string; customBaseUrl: string } = { provider: 'local', model: '', openrouterConfigured: false, nvidiaConfigured: false, customConfigured: false, customName: '', customBaseUrl: '' };
   let cloudModels: { id: string; name: string }[] = [];
   let cloudNote = '';
   let cloudBusy = false;
@@ -2355,6 +2355,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
         { value: 'local', label: 'Local model' },
         { value: 'openrouter', label: 'OpenRouter' },
         { value: 'nvidia', label: 'NVIDIA NIM' },
+        { value: 'custom', label: 'Custom API (OpenAI-compatible)' },
       ], cloudCfg.provider, async (v) => {
         const saved = await window.lmx.providerSettings({ provider: v as CloudProvider, model: '' });
         if (saved && !saved.error) { cloudCfg = saved; cloudModels = []; cloudNote = ''; renderModels(); }
@@ -2365,12 +2366,19 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
         if (saved && !saved.error) cloudCfg = saved;
       }, { cls: 'sel-plain', width: 320 });
       modelSelect.setAttribute('aria-label', 'Cloud model');
-      const key = h('input', { class: 'ctl-find-input', type: 'password', placeholder: cloudCfg.provider === 'openrouter' ? (cloudCfg.openrouterConfigured ? 'OpenRouter API key saved · enter to replace' : 'OpenRouter API key') : 'NVIDIA API key', autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
+      const key = h('input', { class: 'ctl-find-input', type: 'password', placeholder: cloudCfg.provider === 'openrouter' ? (cloudCfg.openrouterConfigured ? 'OpenRouter API key saved · enter to replace' : 'OpenRouter API key') : cloudCfg.provider === 'nvidia' ? (cloudCfg.nvidiaConfigured ? 'NVIDIA API key saved · enter to replace' : 'NVIDIA API key') : (cloudCfg.customConfigured ? 'Custom API key saved · enter to replace' : 'API key (optional for local endpoints)'), autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
       key.style.width = '100%';
+      const customName = h('input', { class: 'ctl-find-input', value: cloudCfg.customName || 'Custom provider', placeholder: 'Provider name (e.g. Ollama)', autocomplete: 'off' }) as HTMLInputElement;
+      const customUrl = h('input', { class: 'ctl-find-input', value: cloudCfg.customBaseUrl || 'http://localhost:11434/v1', placeholder: 'Base URL, e.g. http://localhost:11434/v1', autocomplete: 'off' }) as HTMLInputElement;
+      customName.style.width = customUrl.style.width = '100%';
+      const saveCustom = h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => { const saved = await window.lmx.providerSettings({ customName: customName.value, customBaseUrl: customUrl.value }); if (saved && !saved.error) { cloudCfg = saved; cloudNote = 'Custom endpoint saved.'; renderModels(); } else toast(saved?.error ?? 'Could not save custom endpoint.'); } }, 'Save endpoint');
+      const manualModel = h('input', { class: 'ctl-find-input', value: cloudCfg.model, placeholder: 'Model ID (e.g. llama3.1:8b)', autocomplete: 'off' }) as HTMLInputElement;
+      manualModel.style.width = '100%';
+      const saveModel = h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => { const saved = await window.lmx.providerSettings({ model: manualModel.value }); if (saved && !saved.error) { cloudCfg = saved; cloudNote = 'Model ID saved.'; renderModels(); } else toast(saved?.error ?? 'Could not save model.'); } }, 'Save model ID');
       const saveKey = h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => {
         if (cloudCfg.provider === 'local') { toast('Choose OpenRouter or NVIDIA first.'); return; }
         if (!key.value.trim()) { toast('Enter an API key first.'); return; }
-        const patch = cloudCfg.provider === 'openrouter' ? { openrouterKey: key.value.trim() } : { nvidiaKey: key.value.trim() };
+        const patch = cloudCfg.provider === 'openrouter' ? { openrouterKey: key.value.trim() } : cloudCfg.provider === 'nvidia' ? { nvidiaKey: key.value.trim() } : { customKey: key.value.trim() };
         const saved = await window.lmx.providerSettings(patch);
         if (saved && !saved.error) { cloudCfg = saved; key.value = ''; cloudNote = 'API key saved securely on this device.'; renderModels(); }
         else toast(saved?.error ?? 'Could not save API key.');
@@ -2392,11 +2400,12 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
         cloudNote = result?.error ?? (result?.ok ? `Connection successful · ${result.models ?? 0} models found.` : 'Connection test failed.');
         renderModels();
       } }, 'Test connection');
-      const note = h('p', { class: 'set-note' }, cloudNote || (cloudCfg.provider === 'local' ? 'Use a downloaded model on this device.' : cloudCfg.provider === 'openrouter' ? (cloudCfg.openrouterConfigured ? 'OpenRouter key is saved. Load models to choose one.' : 'Add an OpenRouter API key to use cloud models.') : (cloudCfg.nvidiaConfigured ? 'NVIDIA key is saved. Load models to choose one.' : 'Add an NVIDIA NIM API key to use cloud models.')));
+      const note = h('p', { class: 'set-note' }, cloudNote || (cloudCfg.provider === 'local' ? 'Use a downloaded model on this device.' : cloudCfg.provider === 'openrouter' ? (cloudCfg.openrouterConfigured ? 'OpenRouter key is saved. Load models to choose one.' : 'Add an OpenRouter API key to use cloud models.') : cloudCfg.provider === 'nvidia' ? (cloudCfg.nvidiaConfigured ? 'NVIDIA key is saved. Load models to choose one.' : 'Add an NVIDIA NIM API key to use cloud models.') : 'Connect any OpenAI-compatible endpoint, including Ollama or LM Studio. Enter a model ID manually if /models is unsupported. Local HTTP is allowed only for localhost.'));
       return h('div', { class: 'card set-card' },
         setRow('AI provider', 'Choose where text generation is processed.', provider),
-        cloudCfg.provider !== 'local' ? setRow('API key', 'Stored using the operating system secure credential storage.', h('div', { class: 'row-acts' }, key, saveKey)) : null,
-        cloudCfg.provider !== 'local' ? setRow('Model', 'Load the provider model list, then select the model to use.', h('div', { class: 'row-acts' }, modelSelect, refresh, test)) : null,
+        cloudCfg.provider === 'custom' ? setRow('Custom endpoint', 'OpenAI-compatible API base URL. Ollama: http://localhost:11434/v1 · LM Studio: http://localhost:1234/v1', h('div', { class: 'row-acts' }, customName, customUrl, saveCustom)) : null,
+        cloudCfg.provider !== 'local' ? setRow('API key', 'Stored using the operating system secure credential storage. Local Ollama / LM Studio may not need a key.', h('div', { class: 'row-acts' }, key, saveKey)) : null,
+        cloudCfg.provider !== 'local' ? setRow('Model', cloudCfg.provider === 'custom' ? 'Load models if supported, or enter the model ID manually.' : 'Load the provider model list, then select the model to use.', h('div', { class: 'row-acts' }, cloudCfg.provider === 'custom' ? manualModel : modelSelect, ...(cloudCfg.provider === 'custom' ? [saveModel] : []), refresh, test)) : null,
         note,
       );
     };
