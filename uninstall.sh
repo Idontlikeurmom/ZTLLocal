@@ -1,28 +1,28 @@
 #!/bin/sh
 set -u
-printf '\n  Uninstalling LocalMaxxer...\n'
+printf '\n  Uninstalling ZTLLocal...\n'
 say() { printf '  %s\n' "$*"; }
 
 share="${XDG_DATA_HOME:-$HOME/.local/share}"
-dir="${LMX_INSTALL_DIR:-$share/LocalMaxxer/app}"
-if [ -x "$dir/localmaxxer" ] && [ -d "$dir/resources/app" ]; then
+dir="${LMX_INSTALL_DIR:-$share/ZTLLocal/app}"
+if [ -x "$dir/ztllocal" ] && [ -d "$dir/resources/app" ]; then
   pkill -f "$dir/" 2>/dev/null || true
   sleep 1
   rm -rf "$dir"
 elif [ -e "$dir" ]; then
-  say "$dir is not a LocalMaxxer install, so it was left alone."
+  say "$dir is not a ZTLLocal install, so it was left alone."
 fi
-rm -f "$HOME/.local/bin/localmaxxer" "$share/applications/localmaxxer.desktop" "$share/icons/hicolor/256x256/apps/localmaxxer.png"
+rm -f "$HOME/.local/bin/ztllocal" "$share/applications/ztllocal.desktop" "$share/icons/hicolor/256x256/apps/ztllocal.png"
 desk="$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")"
-rm -f "$desk/localmaxxer.desktop"
+rm -f "$desk/ztllocal.desktop"
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$share/applications" >/dev/null 2>&1
-if [ -f /etc/apparmor.d/localmaxxer ]; then
+if [ -f /etc/apparmor.d/ztllocal ]; then
   say 'Removing the AppArmor rule (needs sudo)...'
-  sudo sh -c 'apparmor_parser -R /etc/apparmor.d/localmaxxer 2>/dev/null; rm -f /etc/apparmor.d/localmaxxer' || say 'Could not remove /etc/apparmor.d/localmaxxer; delete it with sudo if you like.'
+  sudo sh -c 'apparmor_parser -R /etc/apparmor.d/ztllocal 2>/dev/null; rm -f /etc/apparmor.d/ztllocal' || say 'Could not remove /etc/apparmor.d/ztllocal; delete it with sudo if you like.'
 fi
-data="${XDG_CONFIG_HOME:-$HOME/.config}/LocalMaxxer"
+data="${XDG_CONFIG_HOME:-$HOME/.config}/ZTLLocal"
 targets="$data
-$share/LocalMaxxer"
+$share/ZTLLocal"
 
 ours() {
   [ -f "$1/manifest.json" ] && grep -q '"repo"' "$1/manifest.json" && grep -q '"revision"' "$1/manifest.json" && grep -q '"sha256"' "$1/manifest.json"
@@ -93,5 +93,5 @@ case "$answer" in
     say 'Deleted models, chats and settings.' ;;
   *) [ -n "$found" ] && say 'Kept them. Reinstalling picks them up again.' ;;
 esac
-say 'LocalMaxxer was removed.'
+say 'ZTLLocal was removed.'
 echo
