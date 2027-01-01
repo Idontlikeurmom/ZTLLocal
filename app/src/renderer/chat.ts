@@ -2376,7 +2376,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
       manualModel.style.width = '100%';
       const saveModel = h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => { const saved = await window.lmx.providerSettings({ model: manualModel.value }); if (saved && !saved.error) { cloudCfg = saved; cloudNote = 'Model ID saved.'; renderModels(); } else toast(saved?.error ?? 'Could not save model.'); } }, 'Save model ID');
       const saveKey = h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => {
-        if (cloudCfg.provider === 'local') { toast('Choose OpenRouter or NVIDIA first.'); return; }
+        if (cloudCfg.provider === 'local') { toast('Choose a cloud provider first.'); return; }
         if (!key.value.trim()) { toast('Enter an API key first.'); return; }
         const patch = cloudCfg.provider === 'openrouter' ? { openrouterKey: key.value.trim() } : cloudCfg.provider === 'nvidia' ? { nvidiaKey: key.value.trim() } : { customKey: key.value.trim() };
         const saved = await window.lmx.providerSettings(patch);
