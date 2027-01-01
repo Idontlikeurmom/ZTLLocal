@@ -253,6 +253,12 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     return p;
   }
   let agentCfg: AgentSettings | null = null;
+  type CloudProvider = 'local' | 'openrouter' | 'nvidia';
+  let cloudCfg: { provider: CloudProvider; model: string; openrouterConfigured: boolean; nvidiaConfigured: boolean } = { provider: 'local', model: '', openrouterConfigured: false, nvidiaConfigured: false };
+  let cloudModels: { id: string; name: string }[] = [];
+  let cloudNote = '';
+  let cloudBusy = false;
+  void window.lmx.providerSettings().then((v) => { if (v && !v.error) { cloudCfg = v; renderModels(); } });
   const browsers = new Map<string, BrowserInfo>();
   let browserFor = '';
   function syncBrowser() {
@@ -2343,6 +2349,56 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
       title: lm ? 'Unload and free the memory' : 'Load the model now',
       onclick: () => { if (lm) unloadModel(); else if (cm) loadModel(cm.id); },
     }, h('span', { class: 'knob' }));
+    const providerCard = (): HTMLElement => {
+      const provider = select([
+        { value: 'local', label: 'Local model' },
+        { value: 'openrouter', label: 'OpenRouter' },
+        { value: 'nvidia', label: 'NVIDIA NIM' },
+      ], cloudCfg.provider, async (v) => {
+        const saved = await window.lmx.providerSettings({ provider: v as CloudProvider, model: '' });
+        if (saved && !saved.error) { cloudCfg = saved; cloudModels = []; cloudNote = ''; renderModels(); }
+        else toast(saved?.error ?? 'Could not save provider.');
+      }, { cls: 'sel-plain', width: 260 });
+      const modelSelect = select(cloudModels.map((m) => ({ value: m.id, label: m.name })), cloudCfg.model, async (v) => {
+        const saved = await window.lmx.providerSettings({ model: v });
+        if (saved && !saved.error) cloudCfg = saved;
+      }, { cls: 'sel-plain', width: 320 });
+      modelSelect.setAttribute('aria-label', 'Cloud model');
+      const key = h('input', { class: 'ctl-find-input', type: 'password', placeholder: cloudCfg.provider === 'openrouter' ? (cloudCfg.openrouterConfigured ? 'OpenRouter API key saved · enter to replace' : 'OpenRouter API key') : 'NVIDIA API key', autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
+      key.style.width = '100%';
+      const saveKey = h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => {
+        if (cloudCfg.provider === 'local') { toast('Choose OpenRouter or NVIDIA first.'); return; }
+        if (!key.value.trim()) { toast('Enter an API key first.'); return; }
+        const patch = cloudCfg.provider === 'openrouter' ? { openrouterKey: key.value.trim() } : { nvidiaKey: key.value.trim() };
+        const saved = await window.lmx.providerSettings(patch);
+        if (saved && !saved.error) { cloudCfg = saved; key.value = ''; cloudNote = 'API key saved securely on this device.'; renderModels(); }
+        else toast(saved?.error ?? 'Could not save API key.');
+      } }, 'Save API key');
+      const refresh = h('button', { class: 'btn btn-sm btn-ghost', type: 'button', disabled: cloudBusy || cloudCfg.provider === 'local', onclick: async () => {
+        if (cloudCfg.provider === 'local') return;
+        cloudBusy = true; cloudNote = 'Loading available models…'; renderModels();
+        const result = await window.lmx.providerModels(cloudCfg.provider);
+        cloudBusy = false;
+        if (result?.error) cloudNote = result.error;
+        else { cloudModels = result?.models ?? []; cloudNote = `${cloudModels.length} models available.`; }
+        renderModels();
+      } }, 'Load models');
+      const test = h('button', { class: 'btn btn-sm btn-ghost', type: 'button', disabled: cloudBusy || cloudCfg.provider === 'local', onclick: async () => {
+        if (cloudCfg.provider === 'local') return;
+        cloudBusy = true; cloudNote = 'Testing connection…'; renderModels();
+        const result = await window.lmx.providerTest(cloudCfg.provider);
+        cloudBusy = false;
+        cloudNote = result?.error ?? (result?.ok ? `Connection successful · ${result.models ?? 0} models found.` : 'Connection test failed.');
+        renderModels();
+      } }, 'Test connection');
+      const note = h('p', { class: 'set-note' }, cloudNote || (cloudCfg.provider === 'local' ? 'Use a downloaded model on this device.' : cloudCfg.provider === 'openrouter' ? (cloudCfg.openrouterConfigured ? 'OpenRouter key is saved. Load models to choose one.' : 'Add an OpenRouter API key to use cloud models.') : (cloudCfg.nvidiaConfigured ? 'NVIDIA key is saved. Load models to choose one.' : 'Add an NVIDIA NIM API key to use cloud models.')));
+      return h('div', { class: 'card set-card' },
+        setRow('AI provider', 'Choose where text generation is processed.', provider),
+        cloudCfg.provider !== 'local' ? h('div', { class: 'set-row' }, h('div', { class: 'set-row-main' }, h('div', { class: 'set-row-title' }, 'API key'), h('div', { class: 'set-row-sub' }, 'Stored using the operating system secure credential storage.')), h('div', { class: 'set-row-control' }, key, saveKey)) : null,
+        cloudCfg.provider !== 'local' ? setRow('Model', 'Load the provider model list, then select the model to use.', h('div', { class: 'row-acts' }, modelSelect, refresh, test)) : null,
+        note,
+      );
+    };
     const sec = (id: string, ic: string, title: string, ...body: (HTMLElement | null)[]) =>
       h('section', { class: 'set-sec', id: `set-${id}`, 'data-sec': id }, h('h3', { class: 'set-h' }, icon(ic, 16), title), ...body);
     const tabLink = (id: string, ic: string | null, label: string, fn: () => void) => h('button', { class: `set-link ${ic ? '' : 'sub'}`, 'data-tab': id, type: 'button', onclick: fn }, ic === 'turbo' ? turboMark(20) : ic ? icon(ic, 15) : null, label);
@@ -2432,6 +2488,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
             }, { cls: 'sel-plain' })),
         ),
       ),
+      sec('providers', 'cloud', 'AI provider', providerCard()),
       sec('voice', 'mic', 'Voice',
         h('div', { class: 'card set-card' },
           setRow('Voice typing', `Talk instead of typing: the mic button in the chat box turns your speech into text, fully on this ${PC}.`, select([
