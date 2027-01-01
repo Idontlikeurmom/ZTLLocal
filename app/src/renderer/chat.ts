@@ -3268,7 +3268,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     const m = cloudMode
       ? ({ id: cloudCfg.model, name: cloudCfg.model || 'Cloud model', tools: false, context_max: 32768, maker: cloudCfg.provider, released: '', context: '32768', blurb: '', aa_index: null, available_in: 'cloud', fits: true, best: false, fastest: false } as ModelRec)
       : modelFor(opts, chat);
-    if (!m || (cloudMode ? (!cloudCfg.model || chat.video || !!chat.jobId || (opts.tools ?? chat.tools ?? toolsOn) || (chat.pc ?? pcOn)) : !isHere(m.id))) {
+    if (!m || (cloudMode ? (!cloudCfg.model || chat.video || !!chat.jobId || (opts.tools ?? chat.tools ?? toolsOn) || (chat.pc ?? pcOn) || chat.messages.some((x) => !!x.files?.length)) : !isHere(m.id))) {
       if (cloudMode) toast(!cloudCfg.model ? 'Choose a cloud model in Settings → AI provider first.' : 'Cloud generation currently supports regular text chats. Turn off Tools and PC Maxxer, and use a normal chat.');
       else if (botRun?.chat === chat) jobFinished(chat, { role: 'assistant', text: 'The model is not on this ' + PC + ' any more.' }, 'error');
       return;
