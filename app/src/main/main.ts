@@ -21,6 +21,7 @@ import { PcOverlay } from './pcOverlay';
 import { Skills } from './skills';
 import { Vault, WipeJob, runPendingWipe, scheduleWipe, validPin } from './vault';
 import { VideoMaker, VideoToolResult } from './video';
+import { cloudChat, listProviderModels, providerSettings, saveProviderSettings, testProvider } from './providers';
 
 runPendingWipe();
 
@@ -772,6 +773,11 @@ ipcMain.handle('lmx:videoPrefs', (e, p: unknown) => {
       if (type === 'tool_answer') pcOverlay.answered((msg as { id?: unknown }).id);
       return engine?.send(msg) ?? false;
     });
+
+    ipcMain.handle('lmx:providerSettings', (e, patch?: unknown) => { if (!fromOurUI(e.senderFrame?.url)) return null; try { return patch === undefined || patch === null ? providerSettings() : saveProviderSettings(patch); } catch (err) { return { error: err instanceof Error ? err.message : String(err) }; } });
+    ipcMain.handle('lmx:providerModels', async (e, provider: unknown) => { if (!fromOurUI(e.senderFrame?.url)) return null; try { return { models: await listProviderModels(provider) }; } catch (err) { return { error: err instanceof Error ? err.message : String(err) }; } });
+    ipcMain.handle('lmx:providerTest', async (e, provider: unknown) => { if (!fromOurUI(e.senderFrame?.url)) return null; try { return await testProvider(provider); } catch (err) { return { error: err instanceof Error ? err.message : String(err) }; } });
+    ipcMain.handle('lmx:providerChat', async (e, request: unknown) => { if (!fromOurUI(e.senderFrame?.url)) return null; try { return await cloudChat(request); } catch (err) { return { error: err instanceof Error ? err.message : String(err) }; } });
 
     ipcMain.handle('lmx:status', (e) => (fromOurUI(e.senderFrame?.url) ? engineStatus : null));
 
