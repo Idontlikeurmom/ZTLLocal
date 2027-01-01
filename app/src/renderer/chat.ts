@@ -2130,6 +2130,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     ['you', 'user', 'Your name'],
     ['about', 'info', 'Version & Updates'],
     ['model', 'memory', 'Model & memory'],
+    ['providers', 'cloud', 'AI provider'],
     ['voice', 'mic', 'Voice'],
     ['agent', 'agent', 'Tools'],
     ['privacy', 'lock', 'Privacy & security'],
@@ -2394,7 +2395,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
       const note = h('p', { class: 'set-note' }, cloudNote || (cloudCfg.provider === 'local' ? 'Use a downloaded model on this device.' : cloudCfg.provider === 'openrouter' ? (cloudCfg.openrouterConfigured ? 'OpenRouter key is saved. Load models to choose one.' : 'Add an OpenRouter API key to use cloud models.') : (cloudCfg.nvidiaConfigured ? 'NVIDIA key is saved. Load models to choose one.' : 'Add an NVIDIA NIM API key to use cloud models.')));
       return h('div', { class: 'card set-card' },
         setRow('AI provider', 'Choose where text generation is processed.', provider),
-        cloudCfg.provider !== 'local' ? h('div', { class: 'set-row' }, h('div', { class: 'set-row-main' }, h('div', { class: 'set-row-title' }, 'API key'), h('div', { class: 'set-row-sub' }, 'Stored using the operating system secure credential storage.')), h('div', { class: 'set-row-control' }, key, saveKey)) : null,
+        cloudCfg.provider !== 'local' ? setRow('API key', 'Stored using the operating system secure credential storage.', h('div', { class: 'row-acts' }, key, saveKey)) : null,
         cloudCfg.provider !== 'local' ? setRow('Model', 'Load the provider model list, then select the model to use.', h('div', { class: 'row-acts' }, modelSelect, refresh, test)) : null,
         note,
       );
