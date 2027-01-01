@@ -3230,8 +3230,8 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   const roomFor = (chat: Chat, m: ModelRec) => (chat.video ? Math.max(contextLen(), Math.min(VIDEO_MIN_CTX, ctxMax())) : pcRun(chat, m) ? Math.max(contextLen(), Math.min(PC_MIN_CTX, ctxMax())) : Math.min(chat.ctx ?? store.load<number>('context', 32768), m.context_max ?? 32768));
 
   function requestFor(chat: Chat, m: ModelRec, id: string, list: EngineMsg[], opts: RunOpts) {
-    const usePc = pcRun(chat, m);
-    const useTools = usePc || ((opts.tools ?? chat.tools ?? toolsOn) && m.tools !== false);
+    const usePc = !cloudMode && pcRun(chat, m);
+    const useTools = !cloudMode && (usePc || ((opts.tools ?? chat.tools ?? toolsOn) && m.tools !== false));
     const messages = [...list];
     if (chat.video) messages.unshift({ role: 'system', content: videoNote(chat) });
     if (opts.skill?.note) messages.unshift({ role: 'system', content: opts.skill.note });
@@ -3263,9 +3263,13 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
       }));
       return;
     }
-    const m = modelFor(opts, chat);
-    if (!m || !isHere(m.id)) {
-      if (botRun?.chat === chat) jobFinished(chat, { role: 'assistant', text: 'The model is not on this ' + PC + ' any more.' }, 'error');
+    const cloudMode = cloudCfg.provider !== 'local';
+    const m = cloudMode
+      ? ({ id: cloudCfg.model, name: cloudCfg.model || 'Cloud model', tools: false, context_max: 32768, maker: cloudCfg.provider, released: '', context: '32768', blurb: '', aa_index: null, available_in: 'cloud', fits: true, best: false, fastest: false } as ModelRec)
+      : modelFor(opts, chat);
+    if (!m || (cloudMode ? (!cloudCfg.model || chat.video || !!chat.jobId || (opts.tools ?? chat.tools ?? toolsOn) || (chat.pc ?? pcOn)) : !isHere(m.id))) {
+      if (cloudMode) toast(!cloudCfg.model ? 'Choose a cloud model in Settings → AI provider first.' : 'Cloud generation currently supports regular text chats. Turn off Tools and PC Maxxer, and use a normal chat.');
+      else if (botRun?.chat === chat) jobFinished(chat, { role: 'assistant', text: 'The model is not on this ' + PC + ' any more.' }, 'error');
       return;
     }
     if (chat.skills?.length && !opts.skill && !chat.video && !chat.jobId && !(chat.pc ?? pcOn)) {
@@ -3305,7 +3309,8 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     chat.messages.push(reply);
     touch(chat);
     persist();
-    if (loadedId !== m.id) loading = true;
+    if (!cloudMode && loadedId !== m.id) loading = true;
+    else if (cloudMode) loading = false;
     renderAll();
     const el = chat === current ? msgs.querySelector<HTMLElement>(`[data-i="${chat.messages.length - 1}"]`) : null;
     const body = (el?.querySelector('.agent-steps, .md') as HTMLElement | null) ?? h('div', { class: reply.agent ? 'agent-steps' : 'md' });
@@ -3318,7 +3323,44 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     renderControls();
     const name = !chat.named && !chat.jobId && !opts.hops && chat.messages.filter((x) => x.role === 'user').length === 1;
     if (name) naming.set(id, chat);
-    whenFree(crew.mine(() => send({ ...requestFor(chat, m, id, historyFor(chat, chat.messages.indexOf(reply)), opts), fold: !usePc, ...(name ? { name } : {}) })), id);
+    if (cloudMode) {
+      const messages = historyFor(chat, chat.messages.indexOf(reply));
+      whenFree(crew.mine(() => {
+        void (async () => {
+          try {
+            const plain = messages.map((x) => ({ role: x.role, content: typeof x.content === 'string' ? x.content : JSON.stringify(x.content) }));
+            const result = await window.lmx.providerChat({ messages: plain });
+            if (!active || active.id !== id) return;
+            if (result?.error || !result?.content) throw new Error(result?.error ?? 'The cloud model returned an empty response.');
+            reply.text = result.content;
+            reply.ms = Date.now() - (reply.at ?? Date.now());
+            delete reply.live;
+            active = null;
+            loading = false;
+            pausing(false);
+            renderControls();
+            syncHud();
+            persist();
+            renderAll();
+          } catch (error) {
+            if (!active || active.id !== id) return;
+            const message = error instanceof Error ? error.message : String(error);
+            reply.text = reply.text || `⚠ ${message}`;
+            reply.cancelled = true;
+            delete reply.live;
+            active = null;
+            loading = false;
+            pausing(false);
+            renderControls();
+            syncHud();
+            persist();
+            renderAll();
+          }
+        })();
+      }), id);
+    } else {
+      whenFree(crew.mine(() => send({ ...requestFor(chat, m, id, historyFor(chat, chat.messages.indexOf(reply)), opts), fold: !usePc, ...(name ? { name } : {}) })), id);
+    }
   }
 
   function goOn(chat: Chat, msg: Msg, opts: RunOpts): boolean {
