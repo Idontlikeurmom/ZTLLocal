@@ -7,7 +7,7 @@ const listeners = new Set<() => void>();
 
 export function themePref(): ThemePref {
   const p = store.load<ThemePref>('theme', 'dark');
-  return p === 'light' ? 'light' : 'dark';
+  return 'dark';
 }
 
 export function effectiveTheme(): 'dark' | 'light' {
@@ -25,7 +25,7 @@ export function applyTheme(): void {
 }
 
 export function setThemePref(p: ThemePref): void {
-  store.save('theme', p);
+  store.save('theme', 'dark');
   applyTheme();
 }
 
