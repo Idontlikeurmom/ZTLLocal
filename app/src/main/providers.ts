@@ -2,12 +2,14 @@ import { app, safeStorage } from 'electron';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-export type CloudProvider = 'local' | 'openrouter' | 'nvidia';
+export type CloudProvider = 'local' | 'openrouter' | 'nvidia' | 'custom';
 export interface ProviderConfig { provider: CloudProvider; model: string }
-interface StoredConfig extends ProviderConfig { openrouterKey?: string; nvidiaKey?: string }
+interface StoredConfig extends ProviderConfig {
+  openrouterKey?: string; nvidiaKey?: string; customKey?: string;
+  customName?: string; customBaseUrl?: string;
+}
 const defaults: ProviderConfig = { provider: 'local', model: '' };
 const file = () => path.join(app.getPath('userData'), 'providers.json');
-
 function read(): StoredConfig {
   try {
     const raw = JSON.parse(fs.readFileSync(file(), 'utf8')) as Record<string, unknown>;
@@ -16,10 +18,11 @@ function read(): StoredConfig {
       try { return safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(Buffer.from(v, 'base64')) : ''; } catch { return ''; }
     };
     return {
-      provider: raw.provider === 'openrouter' || raw.provider === 'nvidia' ? raw.provider : 'local',
+      provider: raw.provider === 'openrouter' || raw.provider === 'nvidia' || raw.provider === 'custom' ? raw.provider : 'local',
       model: typeof raw.model === 'string' ? raw.model.slice(0, 200) : '',
-      openrouterKey: decrypt(raw.openrouterKey),
-      nvidiaKey: decrypt(raw.nvidiaKey),
+      openrouterKey: decrypt(raw.openrouterKey), nvidiaKey: decrypt(raw.nvidiaKey), customKey: decrypt(raw.customKey),
+      customName: typeof raw.customName === 'string' ? raw.customName.slice(0, 80) : '',
+      customBaseUrl: typeof raw.customBaseUrl === 'string' ? raw.customBaseUrl.slice(0, 500) : '',
     };
   } catch { return { ...defaults }; }
 }
@@ -28,20 +31,33 @@ function write(v: StoredConfig): void {
   const encrypt = (s?: string) => s ? safeStorage.encryptString(s).toString('base64') : '';
   fs.mkdirSync(path.dirname(file()), { recursive: true });
   fs.writeFileSync(file(), JSON.stringify({
-    provider: v.provider, model: v.model,
-    openrouterKey: encrypt(v.openrouterKey), nvidiaKey: encrypt(v.nvidiaKey),
+    provider: v.provider, model: v.model, openrouterKey: encrypt(v.openrouterKey), nvidiaKey: encrypt(v.nvidiaKey),
+    customKey: encrypt(v.customKey), customName: v.customName ?? '', customBaseUrl: v.customBaseUrl ?? '',
   }, null, 2), { mode: 0o600 });
 }
-export function providerSettings(): ProviderConfig & { openrouterConfigured: boolean; nvidiaConfigured: boolean } {
+export function providerSettings(): ProviderConfig & { openrouterConfigured: boolean; nvidiaConfigured: boolean; customConfigured: boolean; customName: string; customBaseUrl: string } {
   const v = read();
-  return { provider: v.provider, model: v.model, openrouterConfigured: !!v.openrouterKey, nvidiaConfigured: !!v.nvidiaKey };
+  return { provider: v.provider, model: v.model, openrouterConfigured: !!v.openrouterKey, nvidiaConfigured: !!v.nvidiaKey,
+    customConfigured: !!v.customKey, customName: v.customName ?? '', customBaseUrl: v.customBaseUrl ?? '' };
+}
+function validBaseUrl(value: unknown): string {
+  if (typeof value !== 'string' || !value.trim() || value.length > 500) throw new Error('Enter a valid API base URL.');
+  const raw = value.trim().replace(/\/+$/, '');
+  let u: URL;
+  try { u = new URL(raw); } catch { throw new Error('The API base URL is not a valid URL.'); }
+  const local = ['localhost', '127.0.0.1', '::1'].includes(u.hostname);
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) throw new Error('Use HTTPS, or HTTP only for localhost / 127.0.0.1 / ::1 (Ollama and LM Studio).');
+  if (u.username || u.password) throw new Error('Do not put credentials in the API URL; use the API key field.');
+  return raw;
 }
 export function saveProviderSettings(input: unknown): ReturnType<typeof providerSettings> {
   if (!input || typeof input !== 'object') throw new Error('Invalid provider settings.');
   const x = input as Record<string, unknown>, v = read();
-  if (x.provider === 'local' || x.provider === 'openrouter' || x.provider === 'nvidia') v.provider = x.provider;
+  if (x.provider === 'local' || x.provider === 'openrouter' || x.provider === 'nvidia' || x.provider === 'custom') v.provider = x.provider;
   if (typeof x.model === 'string') v.model = x.model.trim().slice(0, 200);
-  for (const p of ['openrouterKey', 'nvidiaKey'] as const) {
+  if (typeof x.customName === 'string') v.customName = x.customName.trim().slice(0, 80);
+  if (typeof x.customBaseUrl === 'string') v.customBaseUrl = validBaseUrl(x.customBaseUrl);
+  for (const p of ['openrouterKey', 'nvidiaKey', 'customKey'] as const) {
     if (typeof x[p] === 'string' && x[p].trim()) {
       if (x[p].length > 512) throw new Error('API key is too long.');
       v[p] = x[p].trim();
@@ -50,16 +66,17 @@ export function saveProviderSettings(input: unknown): ReturnType<typeof provider
   write(v);
   return providerSettings();
 }
-const endpoint = (p: Exclude<CloudProvider, 'local'>) => p === 'openrouter' ? 'https://openrouter.ai/api/v1' : 'https://integrate.api.nvidia.com/v1';
+const endpoint = (p: Exclude<CloudProvider, 'local'>, v = read()) =>
+  p === 'openrouter' ? 'https://openrouter.ai/api/v1' : p === 'nvidia' ? 'https://integrate.api.nvidia.com/v1' : validBaseUrl(v.customBaseUrl);
 function apiKey(p: Exclude<CloudProvider, 'local'>): string {
-  const key = read()[p === 'openrouter' ? 'openrouterKey' : 'nvidiaKey'];
-  if (!key) throw new Error(`Add your ${p === 'openrouter' ? 'OpenRouter' : 'NVIDIA'} API key in provider settings first.`);
+  const v = read(), key = v[p === 'openrouter' ? 'openrouterKey' : p === 'nvidia' ? 'nvidiaKey' : 'customKey'];
+  if (!key) throw new Error(`Add your ${p === 'custom' ? 'custom provider' : p === 'openrouter' ? 'OpenRouter' : 'NVIDIA'} API key in provider settings first.`);
   return key;
 }
 export async function listProviderModels(p: unknown): Promise<Array<{ id: string; name: string }>> {
-  if (p !== 'openrouter' && p !== 'nvidia') throw new Error('Choose OpenRouter or NVIDIA.');
-  const response = await fetch(`${endpoint(p)}/models`, { headers: { Authorization: `Bearer ${apiKey(p)}` }, signal: AbortSignal.timeout(20000) });
-  if (!response.ok) throw new Error(`Model listing failed (${response.status}). Check the API key and provider access.`);
+  if (p !== 'openrouter' && p !== 'nvidia' && p !== 'custom') throw new Error('Choose a cloud provider first.');
+  const v = read(), response = await fetch(`${endpoint(p, v)}/models`, { headers: { Authorization: `Bearer ${apiKey(p)}` }, signal: AbortSignal.timeout(20000) });
+  if (!response.ok) throw new Error(`Model listing failed (${response.status}). You can enter the model ID manually if this API does not expose /models.`);
   const body = await response.json() as { data?: Array<{ id?: string; name?: string }> };
   return (body.data ?? []).filter((m) => typeof m.id === 'string').slice(0, 500).map((m) => ({ id: m.id!, name: m.name || m.id! }));
 }
@@ -70,11 +87,11 @@ export async function testProvider(p: unknown): Promise<{ ok: true; models: numb
 export async function cloudChat(input: unknown): Promise<{ content: string; model: string }> {
   const v = read();
   if (v.provider === 'local') throw new Error('The local engine is selected.');
-  if (!v.model) throw new Error('Select a cloud model first.');
+  if (!v.model) throw new Error('Enter or select a model ID first.');
   if (!input || typeof input !== 'object') throw new Error('Invalid chat request.');
   const messages = (input as { messages?: unknown }).messages;
   if (!Array.isArray(messages) || messages.length > 200) throw new Error('Invalid message history.');
-  const response = await fetch(`${endpoint(v.provider)}/chat/completions`, {
+  const response = await fetch(`${endpoint(v.provider, v)}/chat/completions`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${apiKey(v.provider)}`, 'Content-Type': 'application/json',
       ...(v.provider === 'openrouter' ? { 'HTTP-Referer': 'https://github.com/Idontlikeurmom/ZTLLocal', 'X-Title': 'ZTLLocal' } : {}) },
