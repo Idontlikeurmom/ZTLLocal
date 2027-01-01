@@ -45,7 +45,7 @@ function validBaseUrl(value: unknown): string {
   const raw = value.trim().replace(/\/+$/, '');
   let u: URL;
   try { u = new URL(raw); } catch { throw new Error('The API base URL is not a valid URL.'); }
-  const local = ['localhost', '127.0.0.1', '::1'].includes(u.hostname);
+  const local = ['localhost', '127.0.0.1', '::1', '[::1]'].includes(u.hostname);
   if (u.protocol !== 'https:' && !(u.protocol === 'http:' && local)) throw new Error('Use HTTPS, or HTTP only for localhost / 127.0.0.1 / ::1 (Ollama and LM Studio).');
   if (u.username || u.password) throw new Error('Do not put credentials in the API URL; use the API key field.');
   return raw;
