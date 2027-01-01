@@ -3231,6 +3231,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   const roomFor = (chat: Chat, m: ModelRec) => (chat.video ? Math.max(contextLen(), Math.min(VIDEO_MIN_CTX, ctxMax())) : pcRun(chat, m) ? Math.max(contextLen(), Math.min(PC_MIN_CTX, ctxMax())) : Math.min(chat.ctx ?? store.load<number>('context', 32768), m.context_max ?? 32768));
 
   function requestFor(chat: Chat, m: ModelRec, id: string, list: EngineMsg[], opts: RunOpts) {
+    const cloudMode = cloudCfg.provider !== 'local';
     const usePc = !cloudMode && pcRun(chat, m);
     const useTools = !cloudMode && (usePc || ((opts.tools ?? chat.tools ?? toolsOn) && m.tools !== false));
     const messages = [...list];
