@@ -104,9 +104,9 @@ export interface LmxBridge {
   onEvent(cb: (msg: any) => void): () => void;
   setIcon(dataUrl: string): Promise<boolean>;
   status(): Promise<{ running: boolean; error: string | null } | null>;
-  providerSettings(patch?: { provider?: 'local' | 'openrouter' | 'nvidia'; model?: string; openrouterKey?: string; nvidiaKey?: string }): Promise<{ provider: 'local' | 'openrouter' | 'nvidia'; model: string; openrouterConfigured: boolean; nvidiaConfigured: boolean; error?: string } | null>;
-  providerModels(provider: 'openrouter' | 'nvidia'): Promise<{ models?: { id: string; name: string }[]; error?: string } | null>;
-  providerTest(provider: 'openrouter' | 'nvidia'): Promise<{ ok?: boolean; models?: number; error?: string } | null>;
+  providerSettings(patch?: { provider?: 'local' | 'openrouter' | 'nvidia' | 'custom'; model?: string; openrouterKey?: string; nvidiaKey?: string; customKey?: string; customName?: string; customBaseUrl?: string }): Promise<{ provider: 'local' | 'openrouter' | 'nvidia' | 'custom'; model: string; openrouterConfigured: boolean; nvidiaConfigured: boolean; customConfigured: boolean; customName: string; customBaseUrl: string; error?: string } | null>;
+  providerModels(provider: 'openrouter' | 'nvidia' | 'custom'): Promise<{ models?: { id: string; name: string }[]; error?: string } | null>;
+  providerTest(provider: 'openrouter' | 'nvidia' | 'custom'): Promise<{ ok?: boolean; models?: number; error?: string } | null>;
   providerChat(request: { messages: { role: string; content: string }[] }): Promise<{ content?: string; model?: string; error?: string } | null>;
 
   downloads(): Promise<{ dir: string; items: DlState[] } | null>;
