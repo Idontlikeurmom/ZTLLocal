@@ -8,7 +8,7 @@
   "author": "ZTLLocal contributors",
   "license": "MIT",
   "main": "dist/main/main.js",
-  "desktopName": "localmaxxer.desktop",
+  "desktopName": "ztllocal.desktop",
   "scripts": {
     "build": "tsc -p tsconfig.main.json && tsc -p tsconfig.renderer.json",
     "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit"
