@@ -1,14 +1,14 @@
 #!/bin/bash
 set -u
-printf '\n  Uninstalling LocalMaxxer...\n'
+printf '\n  Uninstalling ZTLLocal...\n'
 say() { printf '  %s\n' "$*"; }
 
-data="$HOME/Library/Application Support/LocalMaxxer"
+data="$HOME/Library/Application Support/ZTLLocal"
 models="$data/models"
-app="${LMX_INSTALL_DIR:-/Applications/LocalMaxxer.app}"
-[ -e "$app" ] || [ -n "${LMX_INSTALL_DIR:-}" ] || app="$HOME/Applications/LocalMaxxer.app"
+app="${LMX_INSTALL_DIR:-/Applications/ZTLLocal.app}"
+[ -e "$app" ] || [ -n "${LMX_INSTALL_DIR:-}" ] || app="$HOME/Applications/ZTLLocal.app"
 
-is_app() { [ -d "$1" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null)" = org.localmaxxer.app ]; }
+is_app() { [ -d "$1" ] && [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$1/Contents/Info.plist" 2>/dev/null)" = org.ztllocal.app ]; }
 ours() {
   [ -f "$1/manifest.json" ] && grep -q '"repo"' "$1/manifest.json" && grep -q '"revision"' "$1/manifest.json" && grep -q '"sha256"' "$1/manifest.json"
 }
@@ -61,7 +61,7 @@ fi
 
 if is_app "$app"; then
   if pgrep -f "$app/Contents/" >/dev/null 2>&1; then
-    say 'Closing LocalMaxxer...'
+    say 'Closing ZTLLocal...'
     pkill -f "$app/Contents/" 2>/dev/null
     sleep 2
     pkill -9 -f "$app/Contents/" 2>/dev/null
@@ -69,7 +69,7 @@ if is_app "$app"; then
   rm -rf "$app" 2>/dev/null
   if [ -e "$app" ]; then say "Could not remove $app. Drag it to the Trash."; else say "Removed $app"; fi
 elif [ -e "$app" ]; then
-  say "$app is not LocalMaxxer, so it was left alone."
+  say "$app is not ZTLLocal, so it was left alone."
 fi
 
 loaded="$(model_dirs "$models"; [ -n "$custom" ] && model_dirs "$custom")"
@@ -94,11 +94,11 @@ case "$answer" in
       find "$data" -mindepth 1 -maxdepth 1 ! -name models -exec rm -rf {} +
       tidy "$data"
     fi
-    rm -f "$HOME/Library/Application Support/localmaxxer-panic.json" "$HOME/Library/Preferences/org.localmaxxer.app.plist"
-    rm -rf "$HOME/Library/Caches/org.localmaxxer.app" "$HOME/Library/Saved Application State/org.localmaxxer.app.savedState" "$HOME/Library/HTTPStorages/org.localmaxxer.app"
+    rm -f "$HOME/Library/Application Support/ztllocal-panic.json" "$HOME/Library/Preferences/org.ztllocal.app.plist"
+    rm -rf "$HOME/Library/Caches/org.ztllocal.app" "$HOME/Library/Saved Application State/org.ztllocal.app.savedState" "$HOME/Library/HTTPStorages/org.ztllocal.app"
     say 'Deleted models, chats and settings.'
-    [ -d "$models" ] && say "Files that are not from LocalMaxxer were kept in $models" ;;
+    [ -d "$models" ] && say "Files that are not from ZTLLocal were kept in $models" ;;
   *) [ -n "$found" ] && say 'Kept them. Reinstalling picks them up again.' ;;
 esac
-say 'LocalMaxxer was removed.'
+say 'ZTLLocal was removed.'
 echo
