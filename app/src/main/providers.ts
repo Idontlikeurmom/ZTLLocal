@@ -70,19 +70,27 @@ const endpoint = (p: Exclude<CloudProvider, 'local'>, v = read()) =>
   p === 'openrouter' ? 'https://openrouter.ai/api/v1' : p === 'nvidia' ? 'https://integrate.api.nvidia.com/v1' : validBaseUrl(v.customBaseUrl);
 function apiKey(p: Exclude<CloudProvider, 'local'>): string {
   const v = read(), key = v[p === 'openrouter' ? 'openrouterKey' : p === 'nvidia' ? 'nvidiaKey' : 'customKey'];
-  if (!key) throw new Error(`Add your ${p === 'custom' ? 'custom provider' : p === 'openrouter' ? 'OpenRouter' : 'NVIDIA'} API key in provider settings first.`);
-  return key;
+  if (!key && p !== 'custom') throw new Error(`Add your ${p === 'openrouter' ? 'OpenRouter' : 'NVIDIA'} API key in provider settings first.`);
+  return key ?? '';
 }
 export async function listProviderModels(p: unknown): Promise<Array<{ id: string; name: string }>> {
   if (p !== 'openrouter' && p !== 'nvidia' && p !== 'custom') throw new Error('Choose a cloud provider first.');
-  const v = read(), response = await fetch(`${endpoint(p, v)}/models`, { headers: { Authorization: `Bearer ${apiKey(p)}` }, signal: AbortSignal.timeout(20000) });
+  const v = read(), key = apiKey(p), response = await fetch(`${endpoint(p, v)}/models`, { headers: key ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20000) });
   if (!response.ok) throw new Error(`Model listing failed (${response.status}). You can enter the model ID manually if this API does not expose /models.`);
   const body = await response.json() as { data?: Array<{ id?: string; name?: string }> };
   return (body.data ?? []).filter((m) => typeof m.id === 'string').slice(0, 500).map((m) => ({ id: m.id!, name: m.name || m.id! }));
 }
 export async function testProvider(p: unknown): Promise<{ ok: true; models: number }> {
-  const models = await listProviderModels(p);
-  return { ok: true, models: models.length };
+  try {
+    const models = await listProviderModels(p);
+    return { ok: true, models: models.length };
+  } catch (error) {
+    if (p !== 'custom' || !read().model) throw error;
+    const v = read(), key = apiKey('custom');
+    const response = await fetch(`${endpoint('custom', v)}/chat/completions`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(key ? { Authorization: `Bearer ${key}` } : {}) }, body: JSON.stringify({ model: v.model, messages: [{ role: 'user', content: 'Reply with OK.' }], max_tokens: 4, stream: false }), signal: AbortSignal.timeout(30000) });
+    if (!response.ok) throw new Error(`Custom endpoint test failed (${response.status}): ${(await response.text()).slice(0, 800)}`);
+    return { ok: true, models: 0 };
+  }
 }
 export async function cloudChat(input: unknown): Promise<{ content: string; model: string }> {
   const v = read();
@@ -93,7 +101,7 @@ export async function cloudChat(input: unknown): Promise<{ content: string; mode
   if (!Array.isArray(messages) || messages.length > 200) throw new Error('Invalid message history.');
   const response = await fetch(`${endpoint(v.provider, v)}/chat/completions`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${apiKey(v.provider)}`, 'Content-Type': 'application/json',
+    headers: { ...(apiKey(v.provider) ? { Authorization: `Bearer ${apiKey(v.provider)}` } : {}), 'Content-Type': 'application/json',
       ...(v.provider === 'openrouter' ? { 'HTTP-Referer': 'https://github.com/Idontlikeurmom/ZTLLocal', 'X-Title': 'ZTLLocal' } : {}) },
     body: JSON.stringify({ model: v.model, messages, stream: false }),
     signal: AbortSignal.timeout(120000),
