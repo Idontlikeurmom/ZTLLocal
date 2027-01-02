@@ -92,8 +92,7 @@ pcOverlay.setCloudHandlers(cloudChat, async (request: unknown) => {
     const result = await engineRequest({
       type: 'external_tool', id: x.id, call: x.call, name: x.name, args: x.args.slice(0, 32),
       workspace: x.workspace, chat: typeof x.chat === 'string' ? x.chat : '', session: typeof x.session === 'string' ? x.session : '', pc: true,
-    }, ['tool_result'], 300_000);
-    pcOverlay.onEngine(result);
+    }, ['external_tool_done'], 300_000);
     return result;
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
@@ -809,8 +808,7 @@ ipcMain.handle('lmx:videoPrefs', (e, p: unknown) => {
           type: 'external_tool', id, call: x.call.slice(0, 120), name: x.name,
           args: x.args.slice(0, 32), workspace: x.workspace, chat: typeof x.chat === 'string' ? x.chat.slice(0, 64) : '',
           session: typeof x.session === 'string' ? x.session.slice(0, 80) : '', pc,
-        }, ['tool_result'], 300_000);
-        toUI(result);
+        }, ['external_tool_done'], 300_000);
         return result;
       } catch (err) {
         engine?.send({ type: 'cancel', id });
