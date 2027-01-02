@@ -3362,12 +3362,18 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
       whenFree(crew.mine(() => {
         void (async () => {
           try {
-            const plain = messages.map((x) => ({ role: x.role, content: typeof x.content === 'string' ? x.content : JSON.stringify(x.content) }));
+            const cloudHistory = [
+              ...(opts.skill?.note ? [{ role: 'system', content: opts.skill.note }] : []),
+              ...(opts.note ? [{ role: 'system', content: opts.note }] : []),
+              ...messages,
+            ];
+            const plain = cloudHistory.map((x) => ({ role: x.role, content: typeof x.content === 'string' ? x.content : JSON.stringify(x.content) }));
             const result = await window.lmx.providerChat({ model: m.id, messages: plain });
             if (!active || active.id !== id) return;
             if (result?.error || !result?.content) throw new Error(result?.error ?? 'The cloud model returned an empty response.');
             reply.text = result.content;
             reply.ms = Date.now() - (reply.at ?? Date.now());
+            chat.ctxUsed = (result.prompt_tokens ?? 0) + (result.completion_tokens ?? 0) || Math.round(charsOf(historyFor(chat)) * 0.3);
             delete reply.live;
             active = null;
             loading = false;
