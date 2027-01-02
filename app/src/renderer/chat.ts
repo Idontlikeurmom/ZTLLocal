@@ -395,7 +395,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     return { id, name: meta?.name ?? id, short: meta?.name ?? id, maker: cloudCfg.provider, released: '', context: String(size), blurb: `${cloudCfg.provider} cloud model`, aa_index: null, available_in: cloudCfg.provider, fits: true, best: false, fastest: false, runs: true, tools: false, vision: meta?.vision ?? false, context_max: size, context_max_model: size };
   };
   const cloudModelRecs = (): ModelRec[] => { const all = cloudModels.map((x) => cloudModelRec(x.id)).filter((x): x is ModelRec => !!x); const selected = cloudModelRec(); if (selected && !all.some((x) => x.id === selected.id)) all.unshift(selected); return all; };
-  const isHere = (id: string): boolean => downloaded.has(id) || variantsOf(id).some((v) => v.status === 'done') || !!cloudModelRec(id);
+  const isHere = (id: string): boolean => downloaded.has(id) || variantsOf(id).some((v) => v.status === 'done');
 
   const pickedModel = () => {
     const own = ctx.plan.models.find((m) => m.id === ctx.modelId);
@@ -425,7 +425,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   const ctxMax = () => model()?.context_max ?? 32768;
   const VIDEO_MIN_CTX = 32768;
   const contextLen = () => {
-    const cloud = cloudCfg.provider !== 'local';
+    const cloud = !!model() && !!cloudModelRec(model()!.id);
     const c = cloud ? (botHere()?.context ?? store.load<number>('cloudContext', ctxMax())) : Math.min(botHere()?.context ?? store.load<number>('context', 32768), ctxMax());
     return isVideoChat() ? Math.max(c, Math.min(VIDEO_MIN_CTX, ctxMax())) : Math.min(c, ctxMax());
   };
@@ -661,7 +661,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     const cur = model();
     const curOn = !!cur && isOn(cur.id);
     pickerMenu.replaceChildren(
-      cur && haveModel() && cloudCfg.provider === 'local'
+      cur && haveModel() && !cloudModelRec(cur.id)
         ? h('button', { class: 'ctl-item power', type: 'button', disabled: loading || answering(), onclick: () => { closePicker(); if (curOn) unloadModel(cur.id); else loadModel(cur.id); } }, icon('power', 14), curOn ? `Unload ${short(cur)}` : `Load ${short(cur)} now`)
         : h('span', null),
       ...modelPicks(closePicker, false),
@@ -718,7 +718,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     window.dispatchEvent(new CustomEvent('lmx:picked', { detail: qwenPicked() }));
     const have = haveModel();
     const on = !!m && isOn(m.id);
-    const cloudActive = cloudCfg.provider !== 'local';
+    const cloudActive = !!m && !!cloudModelRec(m.id);
     const state = cloudActive ? 'on' : loading ? 'loading' : on ? 'on' : 'off';
     const modelChip = h('button', { class: `chip ctl-model ${on || cloudActive ? 'live' : ''}`, type: 'button', title: cloudActive ? `Cloud model via ${cloudCfg.provider}; context up to ${ctxLabel(ctxMax())}` : !have ? 'Not downloaded yet' : loading ? 'Loading…' : on ? 'Loaded · click to switch or unload' : 'Not loaded · loads on first message', onclick: () => (pickerMenu.classList.contains('hidden') ? openPicker() : closePicker()) },
       h('span', { class: `chip-dot ${state}` }), h('span', { class: 'chip-text' }, m ? withBits(short(m), on ? loadedVariant ?? variantOf(m.id) : variantOf(m.id)) : short(m)), icon('chevron', 13));
