@@ -739,7 +739,7 @@ export class PcOverlay {
     this.heardText = '';
     if (this.voice) {
       this.update({ phase: 'listen', call: undefined, listenAt: Date.now() });
-      this.prime();
+      if (!this.voice.cloud) this.prime();
     }
   }
 
