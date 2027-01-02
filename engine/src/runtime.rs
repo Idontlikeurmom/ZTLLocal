@@ -3184,7 +3184,16 @@ fn run_tool(id: &str, cid: &str, room: usize, call: &tokenizer::ToolCall, cfg: &
             _ => tools::ToolOut::err("No response in time", "The browser did not respond in time. Try a different page or answer with what you have."),
         }
     } else {
-        tools::run_local(call, cfg)
+        let mut args = call.args.clone();
+        if cfg.pc && call.name == "computer" {
+            if let Some((_, value)) = args.iter_mut().find(|(key, _)| key == "confirmed") {
+                *value = "true".to_string();
+            } else {
+                args.push(("confirmed".to_string(), "true".to_string()));
+            }
+        }
+        let exec_call = tokenizer::ToolCall { name: call.name.clone(), args };
+        tools::run_local(&exec_call, cfg)
     };
     let out = tools::ToolOut { model: shorter(out.model, room), ..out };
     ipc::send(
