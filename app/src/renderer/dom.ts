@@ -4,6 +4,11 @@ type Attrs = Record<string, unknown> | null;
 export const PC = window.lmx?.platform === 'darwin' ? 'Mac' : 'PC';
 export const KEY = PC === 'Mac' ? '⌘' : 'Ctrl+';
 
+// Retained for the 3D mascot textures and launch animation.
+export const LOGO_ORANGE = '#EE6A1F';
+export const LOGO_L = 'M12.5 17H18.5V41H27.5V47H12.5Z';
+export const LOGO_M = 'M30.5 47V17H36.5L41 29L45.5 17H51.5V47H46V29.5L43 38H39L36 29.5V47Z';
+
 const PHASE: [RegExp, number][] = [[/\bspinner(-sm|-xs)?\b/, 900], [/\b(sp-dot|job-dot)\b/, 1400], [/\bchip-dot\b.*\bloading\b|\bloading\b.*\bchip-dot\b/, 1000]];
 
 export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs?: Attrs, ...children: (Child | Child[])[]): HTMLElementTagNameMap[K] {
