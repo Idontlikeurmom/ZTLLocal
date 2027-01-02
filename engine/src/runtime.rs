@@ -3204,6 +3204,20 @@ fn run_tool(id: &str, cid: &str, room: usize, call: &tokenizer::ToolCall, cfg: &
     if seen.is_empty() || !out.ok { out } else { tools::ToolOut { model: format!("{seen}{}", out.model), ..out } }
 }
 
+pub fn run_external_tool(
+    id: &str,
+    cid: &str,
+    call: &tokenizer::ToolCall,
+    mut cfg: tools::AgentCfg,
+    cancel: Arc<AtomicBool>,
+    rx: std::sync::mpsc::Receiver<AgentMsg>,
+) {
+    cfg.stop = Some(Arc::clone(&cancel));
+    let _pc_guard = if cfg.pc { Some(PcGuard::start(&cancel)) } else { None };
+    let mut always = std::collections::HashSet::new();
+    let _ = run_tool(id, cid, cfg.room, call, &cfg, &mut always, &rx, &cancel, "");
+}
+
 struct PcGuard(Arc<AtomicBool>, u64);
 
 impl PcGuard {
