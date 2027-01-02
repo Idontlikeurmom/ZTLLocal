@@ -3380,8 +3380,8 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
       return;
     }
     if (!opts.hops && crowded(chat, m) && compact(chat, 'answer', opts)) return;
-    const usePc = !cloudMode && pcRun(chat, m);
-    const useTools = !cloudMode && (usePc || ((opts.tools ?? chat.tools ?? toolsOn) && m.tools !== false));
+    const usePc = cloudMode ? !!(chat.pc ?? pcOn) : pcRun(chat, m);
+    const useTools = cloudMode ? (usePc || ((opts.tools ?? chat.tools ?? toolsOn) && m.tools !== false)) : (usePc || ((opts.tools ?? chat.tools ?? toolsOn) && m.tools !== false));
     chat.model = chat.model ?? m.id;
     if (chat.video) {
       chat.vfmt = chat.vfmt ?? store.load<string>('videoFormat', 'tiktok');
