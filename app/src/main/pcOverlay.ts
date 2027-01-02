@@ -600,16 +600,17 @@ export class PcOverlay {
     }
     this.update({ phase: 'listen', call: undefined, listenAt: Date.now() });
     this.say('Listening. What next?', 'note');
-    this.prime();
+    if (!this.voice.cloud) this.prime();
   }
 
   endVoice(offload: boolean): void {
     if (this.id && this.voiceRun) this.send({ type: 'cancel', id: this.id });
     const wasVoice = !!this.voice;
+    const localVoice = wasVoice && !this.voice?.cloud;
     this.voice = null;
     this.notes = [];
     this.close();
-    if (offload && wasVoice) setTimeout(() => this.send({ type: 'unload' }), 400);
+    if (offload && localVoice) setTimeout(() => this.send({ type: 'unload' }), 400);
   }
 
   onEngine(m: Record<string, unknown>): void {
