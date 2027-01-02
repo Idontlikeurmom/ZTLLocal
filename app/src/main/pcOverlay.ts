@@ -669,7 +669,7 @@ export class PcOverlay {
       return;
     }
     const messages: any[] = [
-      { role: 'system', content: VOICE_NOTE + this.memory() + '\\nUse the computer tool to inspect and control the PC. Ask the user before consequential actions.' },
+      { role: 'system', content: VOICE_NOTE + this.memory() + '\nUse the computer tool to inspect and control the PC. Ask the user before consequential actions.' },
       { role: 'user', content: text },
     ];
     const tools = [{
@@ -720,7 +720,7 @@ export class PcOverlay {
             pc: true, session: this.session,
           });
           if (this.id !== id || !this.voice) return;
-          const detail = outcome?.error ?? outcome?.model ?? outcome?.detail ?? 'No tool result.';
+          const detail = outcome?.error ?? outcome?.message ?? outcome?.model ?? outcome?.detail ?? 'No tool result.';
           messages.push({ role: 'tool', tool_call_id: call.id, content: String(detail).slice(0, 10000) });
         }
       }
