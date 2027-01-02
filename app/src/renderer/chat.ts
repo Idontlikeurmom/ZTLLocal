@@ -396,7 +396,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     const meta = cloudModels.find((x) => x.id === id);
     if (!meta && id !== cloudCfg.model) return null;
     const size = meta?.context_length && meta.context_length > 0 ? meta.context_length : 32768;
-    return { id, name: meta?.name ?? id, short: meta?.name ?? id, maker: cloudCfg.provider, released: '', context: String(size), blurb: `${cloudCfg.provider} cloud model`, aa_index: null, available_in: cloudCfg.provider, fits: true, best: false, fastest: false, runs: true, tools: meta?.tools === true, vision: meta?.vision ?? false, context_max: size, context_max_model: size };
+    return { id, name: meta?.name ?? id, short: meta?.name ?? id, maker: cloudCfg.provider, released: '', context: String(size), blurb: `${cloudCfg.provider} cloud model`, aa_index: null, available_in: cloudCfg.provider, fits: true, best: false, fastest: false, runs: true, tools: meta?.tools !== false, vision: meta?.vision ?? false, context_max: size, context_max_model: size };
   };
   const cloudModelRecs = (): ModelRec[] => { const all = cloudModels.map((x) => cloudModelRec(x.id)).filter((x): x is ModelRec => !!x); const selected = cloudModelRec(); if (selected && !all.some((x) => x.id === selected.id)) all.unshift(selected); return all; };
   const cloudToolDefs = (pc: boolean) => {
