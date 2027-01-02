@@ -396,9 +396,31 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     const meta = cloudModels.find((x) => x.id === id);
     if (!meta && id !== cloudCfg.model) return null;
     const size = meta?.context_length && meta.context_length > 0 ? meta.context_length : 32768;
-    return { id, name: meta?.name ?? id, short: meta?.name ?? id, maker: cloudCfg.provider, released: '', context: String(size), blurb: `${cloudCfg.provider} cloud model`, aa_index: null, available_in: cloudCfg.provider, fits: true, best: false, fastest: false, runs: true, tools: false, vision: meta?.vision ?? false, context_max: size, context_max_model: size };
+    return { id, name: meta?.name ?? id, short: meta?.name ?? id, maker: cloudCfg.provider, released: '', context: String(size), blurb: `${cloudCfg.provider} cloud model`, aa_index: null, available_in: cloudCfg.provider, fits: true, best: false, fastest: false, runs: true, tools: meta?.tools === true, vision: meta?.vision ?? false, context_max: size, context_max_model: size };
   };
   const cloudModelRecs = (): ModelRec[] => { const all = cloudModels.map((x) => cloudModelRec(x.id)).filter((x): x is ModelRec => !!x); const selected = cloudModelRec(); if (selected && !all.some((x) => x.id === selected.id)) all.unshift(selected); return all; };
+  const cloudToolDefs = (pc: boolean) => {
+    const fn = (name: string, description: string, properties: Record<string, unknown>, required: string[] = []) => ({
+      type: 'function', function: { name, description, parameters: { type: 'object', properties, required } },
+    });
+    const str = (description = '') => ({ type: 'string', ...(description ? { description } : {}) });
+    if (pc) return [
+      fn('computer', 'Control the user PC. Use look first to inspect controls. Actions: look, open, close, focus, click, double_click, right_click, type, key, scroll, drag, move, wait.', {
+        action: str(), id: str(), x: { type: 'integer' }, y: { type: 'integer' }, to_id: str(), to_x: { type: 'integer' }, to_y: { type: 'integer' },
+        text: str(), enter: { type: 'boolean' }, keys: str(), app: str(), window: str(), amount: { type: 'integer' }, ms: { type: 'integer' }, confirmed: { type: 'boolean' },
+      }, ['action']),
+      fn('ask', 'Ask the user a question and wait for their answer.', { question: str() }, ['question']),
+    ];
+    return [
+      fn('read', 'Read a file or list a folder.', { path: str(), offset: { type: 'integer' }, limit: { type: 'integer' } }, ['path']),
+      fn('write', 'Create or overwrite a file. Read existing files before replacing them.', { path: str(), content: str() }, ['path', 'content']),
+      fn('edit', 'Replace exact text in a file.', { path: str(), old: str(), new: str(), all: { type: 'boolean' } }, ['path', 'old', 'new']),
+      fn('find', 'Find files by name and/or search their contents.', { name: str(), text: str(), path: str() }),
+      fn('shell', 'Run a shell command. Ask before consequential changes.', { command: str(), dir: str(), background: { type: 'boolean' }, task: str() }),
+      fn('browser', 'Use the built-in browser. Actions include search, open, read, click, type, key, scroll, tabs, and download.', { action: str(), query: str(), url: str(), ref: { type: 'integer' }, text: str(), path: str(), index: { type: 'integer' } }, ['action']),
+      fn('ask', 'Ask the user a question and wait for their answer.', { question: str() }, ['question']),
+    ];
+  };
   const isHere = (id: string): boolean => downloaded.has(id) || variantsOf(id).some((v) => v.status === 'done');
 
   const pickedModel = () => {
@@ -3295,8 +3317,8 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
 
   function requestFor(chat: Chat, m: ModelRec, id: string, list: EngineMsg[], opts: RunOpts) {
     const cloudMode = cloudCfg.provider !== 'local';
-    const usePc = !cloudMode && pcRun(chat, m);
-    const useTools = !cloudMode && (usePc || ((opts.tools ?? chat.tools ?? toolsOn) && m.tools !== false));
+    const usePc = cloudMode ? !!(chat.pc ?? pcOn) : pcRun(chat, m);
+    const useTools = cloudMode ? (usePc || ((opts.tools ?? chat.tools ?? toolsOn) && m.tools === true)) : (usePc || ((opts.tools ?? chat.tools ?? toolsOn) && m.tools !== false));
     const messages = [...list];
     if (chat.video) messages.unshift({ role: 'system', content: videoNote(chat) });
     if (opts.skill?.note) messages.unshift({ role: 'system', content: opts.skill.note });
@@ -3333,8 +3355,8 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     const cloudCandidate = cloudModelRec(requestedCloudId);
     const cloudMode = cloudCfg.provider !== 'local' && (!chat.jobId || !opts.model || !!cloudCandidate);
     const m = cloudMode ? cloudCandidate : modelFor(opts, chat);
-    if (!m || (cloudMode ? (!m.id || chat.video || (!chat.jobId && (opts.tools ?? chat.tools ?? toolsOn) && m.tools !== false) || (chat.pc ?? pcOn) || chat.messages.some((x) => !!x.files?.length)) : !isHere(m.id))) {
-      if (cloudMode) toast(!cloudCfg.model ? 'Choose a cloud model in Settings → AI provider first.' : 'Cloud chats and text-only bots are supported. Turn off Tools and PC Maxxer for ordinary chats; file attachments are not supported yet.');
+    if (!m || (cloudMode ? (!m.id || chat.video || ((opts.tools ?? chat.tools ?? toolsOn) && m.tools !== true) || ((chat.pc ?? pcOn) && m.tools !== true) || chat.messages.some((x) => !!x.files?.length)) : !isHere(m.id))) {
+      if (cloudMode) toast(!cloudCfg.model ? 'Choose a cloud model in Settings → AI provider first.' : 'This cloud model does not advertise tool calling, or this chat uses an unsupported attachment/video feature.');
       else if (botRun?.chat === chat) jobFinished(chat, { role: 'assistant', text: 'The model is not on this ' + PC + ' any more.' }, 'error');
       return;
     }
@@ -3399,13 +3421,50 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
               ...(opts.note ? [{ role: 'system', content: opts.note }] : []),
               ...messages,
             ];
-            const plain = cloudHistory.map((x) => ({ role: x.role, content: typeof x.content === 'string' ? x.content : JSON.stringify(x.content) }));
-            const result = await window.lmx.providerChat({ model: m.id, messages: plain });
-            if (!active || active.id !== id) return;
-            if (result?.error || !result?.content) throw new Error(result?.error ?? 'The cloud model returned an empty response.');
-            reply.text = result.content;
+            const plain: any[] = cloudHistory.map((x) => ({ role: x.role, content: typeof x.content === 'string' ? x.content : JSON.stringify(x.content) }));
+            const tools = useTools ? cloudToolDefs(usePc) : undefined;
+            let promptTokens = 0;
+            let completionTokens = 0;
+            let answer = '';
+            for (let hop = 0; hop < (useTools ? 12 : 1); hop++) {
+              const result = await window.lmx.providerChat({ model: m.id, messages: plain, ...(tools ? { tools, tool_choice: 'auto', parallel_tool_calls: false } : {}) });
+              if (!active || active.id !== id) return;
+              if (result?.error) throw new Error(result.error);
+              promptTokens += Number(result?.prompt_tokens) || 0;
+              completionTokens += Number(result?.completion_tokens) || 0;
+              const calls = Array.isArray(result?.tool_calls) ? result.tool_calls.slice(0, 8) : [];
+              if (!calls.length) {
+                answer = typeof result?.content === 'string' ? result.content : '';
+                break;
+              }
+              plain.push({ role: 'assistant', content: result.content || null, tool_calls: calls });
+              for (let index = 0; index < calls.length; index++) {
+                const call = calls[index];
+                if (!call?.id || call.type !== 'function' || typeof call.function?.name !== 'string') continue;
+                let parsed: Record<string, unknown>;
+                try {
+                  parsed = JSON.parse(call.function.arguments || '{}');
+                  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Tool arguments must be an object.');
+                } catch (e) {
+                  plain.push({ role: 'tool', tool_call_id: call.id, content: 'Invalid tool arguments: ' + (e instanceof Error ? e.message : String(e)) });
+                  continue;
+                }
+                const toolCallId = (id + '-' + hop + '-' + index).slice(0, 110);
+                const args = Object.entries(parsed).map(([key, value]) => ({ key, value: typeof value === 'string' ? value : JSON.stringify(value) }));
+                const outcome = await window.lmx.externalTool({
+                  id, call: toolCallId, name: call.function.name, args, workspace: chat.folder ?? agentCfg?.workspace ?? '',
+                  chat: chat.id, pc: usePc, session: usePc ? chat.id : '',
+                });
+                if (!active || active.id !== id) return;
+                const detail = outcome?.error ?? outcome?.model ?? outcome?.detail ?? 'The tool returned no result.';
+                plain.push({ role: 'tool', tool_call_id: call.id, content: String(detail).slice(0, 12000) });
+              }
+            }
+            if (!answer && useTools) answer = 'The cloud model reached its tool-call limit before providing a final answer.';
+            if (!answer) throw new Error('The cloud model returned an empty response.');
+            reply.text = answer;
             reply.ms = Date.now() - (reply.at ?? Date.now());
-            chat.ctxUsed = (result.prompt_tokens ?? 0) + (result.completion_tokens ?? 0) || Math.round(charsOf(historyFor(chat)) * 0.3);
+            chat.ctxUsed = promptTokens + completionTokens || Math.round(charsOf(historyFor(chat)) * 0.3);
             delete reply.live;
             active = null;
             loading = false;
