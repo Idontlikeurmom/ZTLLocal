@@ -3184,7 +3184,16 @@ fn run_tool(id: &str, cid: &str, room: usize, call: &tokenizer::ToolCall, cfg: &
             _ => tools::ToolOut::err("No response in time", "The browser did not respond in time. Try a different page or answer with what you have."),
         }
     } else {
-        tools::run_local(call, cfg)
+        let mut args = call.args.clone();
+        if cfg.pc && !cfg.bypass && call.name == "computer" {
+            if let Some((_, value)) = args.iter_mut().find(|(key, _)| key == "confirmed") {
+                *value = "true".to_string();
+            } else {
+                args.push(("confirmed".to_string(), "true".to_string()));
+            }
+        }
+        let exec_call = tokenizer::ToolCall { name: call.name.clone(), args };
+        tools::run_local(&exec_call, cfg)
     };
     let out = tools::ToolOut { model: shorter(out.model, room), ..out };
     ipc::send(
@@ -3202,6 +3211,20 @@ fn run_tool(id: &str, cid: &str, room: usize, call: &tokenizer::ToolCall, cfg: &
             .set("ms", t0.elapsed().as_millis() as u64),
     );
     if seen.is_empty() || !out.ok { out } else { tools::ToolOut { model: format!("{seen}{}", out.model), ..out } }
+}
+
+pub fn run_external_tool(
+    id: &str,
+    cid: &str,
+    call: &tokenizer::ToolCall,
+    mut cfg: tools::AgentCfg,
+    cancel: Arc<AtomicBool>,
+    rx: std::sync::mpsc::Receiver<AgentMsg>,
+) -> tools::ToolOut {
+    cfg.stop = Some(Arc::clone(&cancel));
+    let _pc_guard = if cfg.pc { Some(PcGuard::start(&cancel)) } else { None };
+    let mut always = std::collections::HashSet::new();
+    run_tool(id, cid, cfg.room, call, &cfg, &mut always, &rx, &cancel, "")
 }
 
 struct PcGuard(Arc<AtomicBool>, u64);

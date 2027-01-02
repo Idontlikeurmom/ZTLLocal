@@ -891,6 +891,76 @@ fn handle(msg: Json, state: &Shared) {
             }
         }
 
+        "external_tool" => {
+            let (Some(gid), Some(cid), Some(name)) = (id.clone(), msg.str_of("call").map(str::to_string), msg.str_of("name").map(str::to_string)) else {
+                ipc::send(&error(id.as_deref(), "external tool needs an id, call id and name"));
+                return;
+            };
+            let pc = msg.bool_of("pc").unwrap_or(false);
+            let allowed = if pc {
+                matches!(name.as_str(), "computer" | "ask")
+            } else {
+                matches!(name.as_str(), "read" | "write" | "edit" | "find" | "shell" | "browser" | "ask")
+            };
+            if !allowed {
+                ipc::send(&error(Some(&gid), "This tool is not available to cloud agents."));
+                return;
+            }
+            let args = msg.get("args").and_then(Json::as_arr).map(|items| {
+                items.iter().filter_map(|item| {
+                    let key = item.str_of("key")?.to_string();
+                    let value = item.get("value").map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string()))?;
+                    Some((key, value))
+                }).collect::<Vec<(String, String)>>()
+            }).unwrap_or_default();
+            if args.len() > 32 {
+                ipc::send(&error(Some(&gid), "Too many tool arguments."));
+                return;
+            }
+            let workspace = msg.str_of("workspace").map(std::path::PathBuf::from).filter(|p| p.is_dir()).unwrap_or_else(default_workspace);
+            let mut cfg = tools::AgentCfg::new(workspace);
+            cfg.pc = pc;
+            cfg.bot = true;
+            cfg.used = true;
+            cfg.bypass = false;
+            cfg.chat = msg.str_of("chat").unwrap_or("").to_string();
+            cfg.session = msg.str_of("session").unwrap_or("").to_string();
+            let call = tokenizer::ToolCall { name, args };
+            let cancel = Arc::new(AtomicBool::new(false));
+            let (tx, rx) = std::sync::mpsc::channel();
+            {
+                let mut s = lock(state);
+                if s.gens.contains_key(&gid) {
+                    ipc::send(&error(Some(&gid), "Another cloud tool is already running for this request."));
+                    return;
+                }
+                s.gens.insert(gid.clone(), Arc::clone(&cancel));
+                s.agents.insert(gid.clone(), tx);
+            }
+            let state = Arc::clone(state);
+            std::thread::spawn(move || {
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    runtime::run_external_tool(&gid, &cid, &call, cfg, cancel, rx)
+                }));
+                {
+                    let mut s = lock(&state);
+                    s.gens.remove(&gid);
+                    s.agents.remove(&gid);
+                    s.last_activity = Instant::now();
+                }
+                let done = match result {
+                    Ok(out) => Json::obj()
+                        .set("type", "external_tool_done").set("id", gid.as_str()).set("call", cid.as_str())
+                        .set("ok", out.ok).set("title", out.title).set("detail", out.detail).set("model", out.model)
+                        .set("path", out.path).set("added", out.added).set("removed", out.removed),
+                    Err(_) => Json::obj()
+                        .set("type", "external_tool_done").set("id", gid.as_str()).set("call", cid.as_str())
+                        .set("ok", false).set("error", "The native tool executor failed unexpectedly."),
+                };
+                ipc::send(&done);
+            });
+        }
+
         "tool_decision" | "tool_output" | "tool_answer" => {
             let Some(call) = msg.str_of("call").map(str::to_string) else { return };
             let am = match typ.as_str() {

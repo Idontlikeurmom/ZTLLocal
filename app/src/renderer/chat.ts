@@ -253,6 +253,16 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     return p;
   }
   let agentCfg: AgentSettings | null = null;
+  type CloudProvider = 'local' | 'openrouter' | 'nvidia' | 'custom';
+  let cloudCfg: { provider: CloudProvider; model: string; openrouterConfigured: boolean; nvidiaConfigured: boolean; customConfigured: boolean; customName: string; customBaseUrl: string } = { provider: 'local', model: '', openrouterConfigured: false, nvidiaConfigured: false, customConfigured: false, customName: '', customBaseUrl: '' };
+  const applyCloudCfg = (cfg: typeof cloudCfg) => {
+    cloudCfg = cfg;
+    window.dispatchEvent(new CustomEvent('lmx:provider-changed', { detail: cfg.provider }));
+  };
+  let cloudModels: { id: string; name: string; context_length: number | null; max_completion_tokens: number | null; tools: boolean | null; vision: boolean | null }[] = [];
+  let cloudNote = '';
+  let cloudBusy = false;
+  void window.lmx.providerSettings().then(async (v) => { if (v && !v.error) { applyCloudCfg(v); if (v.provider !== 'local' && (v.openrouterConfigured || v.nvidiaConfigured || v.customConfigured || !!v.customBaseUrl)) { const r = await window.lmx.providerModels(v.provider); if (r?.models) cloudModels = r.models; } renderModels(); renderControls(); } });
   const browsers = new Map<string, BrowserInfo>();
   let browserFor = '';
   function syncBrowser() {
@@ -381,6 +391,36 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     return true;
   };
   syncOwn();
+  const cloudModelRec = (id = cloudCfg.model): ModelRec | null => {
+    if (cloudCfg.provider === 'local' || !id) return null;
+    const meta = cloudModels.find((x) => x.id === id);
+    if (!meta && id !== cloudCfg.model) return null;
+    const size = meta?.context_length && meta.context_length > 0 ? meta.context_length : 32768;
+    return { id, name: meta?.name ?? id, short: meta?.name ?? id, maker: cloudCfg.provider, released: '', context: String(size), blurb: `${cloudCfg.provider} cloud model`, aa_index: null, available_in: cloudCfg.provider, fits: true, best: false, fastest: false, runs: true, tools: meta?.tools !== false, vision: meta?.vision ?? false, context_max: size, context_max_model: size };
+  };
+  const cloudModelRecs = (): ModelRec[] => { const all = cloudModels.map((x) => cloudModelRec(x.id)).filter((x): x is ModelRec => !!x); const selected = cloudModelRec(); if (selected && !all.some((x) => x.id === selected.id)) all.unshift(selected); return all; };
+  const cloudToolDefs = (pc: boolean) => {
+    const fn = (name: string, description: string, properties: Record<string, unknown>, required: string[] = []) => ({
+      type: 'function', function: { name, description, parameters: { type: 'object', properties, required } },
+    });
+    const str = (description = '') => ({ type: 'string', ...(description ? { description } : {}) });
+    if (pc) return [
+      fn('computer', 'Control the user PC. Use look first to inspect controls. Actions: look, open, close, focus, click, double_click, right_click, type, key, scroll, drag, move, wait.', {
+        action: str(), id: str(), x: { type: 'integer' }, y: { type: 'integer' }, to_id: str(), to_x: { type: 'integer' }, to_y: { type: 'integer' },
+        text: str(), enter: { type: 'boolean' }, keys: str(), app: str(), window: str(), amount: { type: 'integer' }, ms: { type: 'integer' }, confirmed: { type: 'boolean' },
+      }, ['action']),
+      fn('ask', 'Ask the user a question and wait for their answer.', { question: str() }, ['question']),
+    ];
+    return [
+      fn('read', 'Read a file or list a folder.', { path: str(), offset: { type: 'integer' }, limit: { type: 'integer' } }, ['path']),
+      fn('write', 'Create or overwrite a file. Read existing files before replacing them.', { path: str(), content: str() }, ['path', 'content']),
+      fn('edit', 'Replace exact text in a file.', { path: str(), old: str(), new: str(), all: { type: 'boolean' } }, ['path', 'old', 'new']),
+      fn('find', 'Find files by name and/or search their contents.', { name: str(), text: str(), path: str() }),
+      fn('shell', 'Run a shell command. Ask before consequential changes.', { command: str(), dir: str(), background: { type: 'boolean' }, task: str() }),
+      fn('browser', 'Use the built-in browser. Actions include search, open, read, click, type, key, scroll, tabs, and download.', { action: str(), query: str(), url: str(), ref: { type: 'integer' }, text: str(), path: str(), index: { type: 'integer' } }, ['action']),
+      fn('ask', 'Ask the user a question and wait for their answer.', { question: str() }, ['question']),
+    ];
+  };
   const isHere = (id: string): boolean => downloaded.has(id) || variantsOf(id).some((v) => v.status === 'done');
 
   const pickedModel = () => {
@@ -401,16 +441,19 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   const videoModel = (): ModelRec | null => (canVideo(pickedModel()) ? pickedModel() : ctx.plan.models.find((m) => canVideo(m) && isHere(m.id)) ?? ctx.plan.models.find(canVideo) ?? null);
   const model = () => {
     const b = botHere();
-    return (b && !isVideoChat() ? botModel(b) : null) ?? (isVideoChat() ? videoModel() ?? pickedModel() : pickedModel());
+    if (b && !isVideoChat()) return botModel(b);
+    if (cloudCfg.provider !== 'local') return cloudModelRec();
+    return isVideoChat() ? videoModel() ?? pickedModel() : pickedModel();
   };
   const short = (m: ModelRec | null) => m?.short ?? m?.name ?? 'the model';
-  const haveModel = () => !!model() && isHere(model()!.id);
-  const ctxSteps = () => CTX_STEPS.filter((s) => s <= (model()?.context_max_model ?? 32768));
+  const haveModel = () => !!model() && (cloudCfg.provider !== 'local' || isHere(model()!.id));
+  const ctxSteps = () => [...new Set([...CTX_STEPS.filter((s) => s <= (model()?.context_max_model ?? 32768)), ctxMax()])].sort((a, b) => a - b);
   const ctxMax = () => model()?.context_max ?? 32768;
   const VIDEO_MIN_CTX = 32768;
   const contextLen = () => {
-    const c = Math.min(botHere()?.context ?? store.load<number>('context', 32768), ctxMax());
-    return isVideoChat() ? Math.max(c, Math.min(VIDEO_MIN_CTX, ctxMax())) : c;
+    const cloud = !!model() && !!cloudModelRec(model()!.id);
+    const c = cloud ? (botHere()?.context ?? store.load<number>('cloudContext', ctxMax())) : Math.min(botHere()?.context ?? store.load<number>('context', 32768), ctxMax());
+    return isVideoChat() ? Math.max(c, Math.min(VIDEO_MIN_CTX, ctxMax())) : Math.min(c, ctxMax());
   };
   if (!store.load<boolean>('videoDefaults2', false)) {
     store.save('videoLength', '5');
@@ -517,12 +560,13 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     const t = e.target as HTMLElement;
     if (!pickerMenu.contains(t) && !t.closest?.('.ctl-model')) closePicker();
   };
-  const makerOf = (id: string): string => variantsOf(id).find((v) => v.info?.maker)?.info?.maker ?? faceName(id);
+  const makerOf = (id: string): string => cloudModelRec(id)?.maker ?? variantsOf(id).find((v) => v.info?.maker)?.info?.maker ?? faceName(id);
   function modelList(close: () => void, loadNow: boolean): HTMLElement[] {
-    const ready = ctx.plan.models.filter((m) => m.runs !== false && isHere(m.id) && (loadNow || !isVideoChat() || canVideo(m)));
+    const ready = [...ctx.plan.models.filter((m) => m.runs !== false && isHere(m.id) && (loadNow || !isVideoChat() || canVideo(m))), ...(!isVideoChat() ? cloudModelRecs() : [])];
     if (!ready.length) return [h('div', { class: 'ctl-empty' }, !loadNow && isVideoChat() ? 'No Qwen model downloaded yet' : 'No models downloaded yet')];
     return ready.flatMap((m) => {
-      const vs = variantsOf(m.id).filter((v) => v.status === 'done');
+      const isCloudModel = !!cloudModelRec(m.id);
+      const vs = isCloudModel ? [] : variantsOf(m.id).filter((v) => v.status === 'done');
       return (vs.length ? vs : [null]).map((v) => {
         const sel = m.id === model()?.id && (!v || variantOf(m.id) === v.variant);
         const isLoaded = isOn(m.id, v?.variant);
@@ -533,12 +577,13 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
           onclick: () => {
             close();
             if (v) store.save(`variant.${m.id}`, v.variant);
-            const reload = !!v && isOn(m.id) && !isLoaded && !answering();
+            const isCloud = !!cloudModelRec(m.id);
+            const reload = !isCloud && !!v && isOn(m.id) && !isLoaded && !answering();
             selectModel(m.id);
-            if (reload) loadModel(m.id);
-            else if (loadNow && !loading && !answering()) loadModel(m.id);
+            if (!isCloud && reload) loadModel(m.id);
+            else if (!isCloud && loadNow && !loading && !answering()) loadModel(m.id);
           },
-        }, makerMark(makerOf(m.id), 22), h('span', { class: 'ctl-item-text' }, h('span', { class: 'ctl-item-name' }, m.name, m.vision ? h('span', { class: 'name-eye', 'data-tip': 'Understands pictures', 'aria-label': 'Understands pictures' }, icon('eye', 14)) : null), h('span', { class: 'ctl-item-sub' }, [bitsOf(v?.variant) ? `${bitsOf(v?.variant)}-bit` : v?.label, m.moe === undefined ? null : m.moe ? 'MoE' : 'Dense', isLoaded ? 'Loaded' : null, inTurbo(m.id) && turboOf(m.id) ? 'Turbo' : null].filter(Boolean).join(' · '))));
+        }, makerMark(makerOf(m.id), 22), h('span', { class: 'ctl-item-text' }, h('span', { class: 'ctl-item-name' }, m.name, m.vision ? h('span', { class: 'name-eye', 'data-tip': 'Understands pictures', 'aria-label': 'Understands pictures' }, icon('eye', 14)) : null), h('span', { class: 'ctl-item-sub' }, [cloudModelRec(m.id) ? `${cloudCfg.provider} · ${ctxLabel(m.context_max ?? 32768)} context` : bitsOf(v?.variant) ? `${bitsOf(v?.variant)}-bit` : v?.label, m.moe === undefined ? null : m.moe ? 'MoE' : 'Dense', isLoaded ? 'Loaded' : null, inTurbo(m.id) && turboOf(m.id) ? 'Turbo' : null].filter(Boolean).join(' · '))));
       });
     });
   }
@@ -642,7 +687,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     const cur = model();
     const curOn = !!cur && isOn(cur.id);
     pickerMenu.replaceChildren(
-      cur && haveModel()
+      cur && haveModel() && !cloudModelRec(cur.id)
         ? h('button', { class: 'ctl-item power', type: 'button', disabled: loading || answering(), onclick: () => { closePicker(); if (curOn) unloadModel(cur.id); else loadModel(cur.id); } }, icon('power', 14), curOn ? `Unload ${short(cur)}` : `Load ${short(cur)} now`)
         : h('span', null),
       ...modelPicks(closePicker, false),
@@ -654,7 +699,24 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   }
 
   function selectModel(id: string) {
+    if (cloudModelRec(id)) {
+      void window.lmx.providerSettings({ model: id }).then((saved) => {
+        if (saved && !saved.error) { applyCloudCfg(saved); renderAll(); }
+        else toast(saved?.error ?? 'Could not select cloud model.');
+      });
+      const botCloud = botHere();
+      if (botCloud) { botCloud.model = id; saveJobs(); if (current) current.model = id; }
+      renderControls();
+      return;
+    }
     const bot = botHere();
+    if (!bot && cloudCfg.provider !== 'local') {
+      void window.lmx.providerSettings({ provider: 'local', model: '' }).then((saved) => {
+        if (saved && !saved.error) { applyCloudCfg(saved); ctx.modelId = id; store.save('model', id); renderAll(); }
+        else toast(saved?.error ?? 'Could not switch to a local model.');
+      });
+      return;
+    }
     if (bot) {
       bot.model = id;
       saveJobs();
@@ -682,8 +744,9 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     window.dispatchEvent(new CustomEvent('lmx:picked', { detail: qwenPicked() }));
     const have = haveModel();
     const on = !!m && isOn(m.id);
-    const state = loading ? 'loading' : on ? 'on' : 'off';
-    const modelChip = h('button', { class: `chip ctl-model ${on ? 'live' : ''}`, type: 'button', title: !have ? 'Not downloaded yet' : loading ? 'Loading…' : on ? 'Loaded · click to switch or unload' : 'Not loaded · loads on first message', onclick: () => (pickerMenu.classList.contains('hidden') ? openPicker() : closePicker()) },
+    const cloudActive = !!m && !!cloudModelRec(m.id);
+    const state = cloudActive ? 'on' : loading ? 'loading' : on ? 'on' : 'off';
+    const modelChip = h('button', { class: `chip ctl-model ${on || cloudActive ? 'live' : ''}`, type: 'button', title: cloudActive ? `Cloud model via ${cloudCfg.provider}; context up to ${ctxLabel(ctxMax())}` : !have ? 'Not downloaded yet' : loading ? 'Loading…' : on ? 'Loaded · click to switch or unload' : 'Not loaded · loads on first message', onclick: () => (pickerMenu.classList.contains('hidden') ? openPicker() : closePicker()) },
       h('span', { class: `chip-dot ${state}` }), h('span', { class: 'chip-text' }, m ? withBits(short(m), on ? loadedVariant ?? variantOf(m.id) : variantOf(m.id)) : short(m)), icon('chevron', 13));
     const tooSmall = (s: number) => isVideoChat() && s < VIDEO_MIN_CTX;
     const ctxSel = select(
@@ -696,6 +759,11 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
           bot.context = n;
           if (current) current.ctx = n;
           saveJobs();
+          renderMeter();
+          return;
+        }
+        if (cloudCfg.provider !== 'local') {
+          store.save('cloudContext', n);
           renderMeter();
           return;
         }
@@ -2124,6 +2192,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     ['you', 'user', 'Your name'],
     ['about', 'info', 'Version & Updates'],
     ['model', 'memory', 'Model & memory'],
+    ['providers', 'cloud', 'AI provider'],
     ['voice', 'mic', 'Voice'],
     ['agent', 'agent', 'Tools'],
     ['privacy', 'lock', 'Privacy & security'],
@@ -2339,10 +2408,81 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     }, icon('trash', 14), clearArmed ? `Click again to delete all ${chats.length}` : 'Clear all chats');
     const loadSw = h('button', {
       class: `switch ${lm ? 'on' : ''}`, role: 'switch', 'aria-checked': String(!!lm), type: 'button',
-      disabled: loading || answering() || (!lm && !haveModel()),
-      title: lm ? 'Unload and free the memory' : 'Load the model now',
-      onclick: () => { if (lm) unloadModel(); else if (cm) loadModel(cm.id); },
+      disabled: cloudCfg.provider !== 'local' || loading || answering() || (!lm && !haveModel()),
+      title: cloudCfg.provider !== 'local' ? 'Cloud models do not use local model memory' : lm ? 'Unload and free the memory' : 'Load the model now',
+      onclick: () => { if (cloudCfg.provider === 'local') { if (lm) unloadModel(); else if (cm) loadModel(cm.id); } },
     }, h('span', { class: 'knob' }));
+    const providerCard = (): HTMLElement => {
+      const provider = select([
+        { value: 'local', label: 'Local model' },
+        { value: 'openrouter', label: 'OpenRouter' },
+        { value: 'nvidia', label: 'NVIDIA NIM' },
+        { value: 'custom', label: 'Custom API (OpenAI-compatible)' },
+      ], cloudCfg.provider, async (v) => {
+        const saved = await window.lmx.providerSettings({ provider: v as CloudProvider, model: '' });
+        if (saved && !saved.error) {
+          applyCloudCfg(saved); cloudModels = []; cloudNote = '';
+          if (v !== 'local' && ((v === 'openrouter' && saved.openrouterConfigured) || (v === 'nvidia' && saved.nvidiaConfigured) || (v === 'custom' && (saved.customConfigured || !!saved.customBaseUrl)))) {
+            const result = await window.lmx.providerModels(v as Exclude<CloudProvider, 'local'>);
+            if (result?.models) cloudModels = result.models;
+            else cloudNote = result?.error ?? '';
+          }
+          renderModels(); renderControls();
+        } else toast(saved?.error ?? 'Could not save provider.');
+      }, { cls: 'sel-plain', width: 260 });
+      const modelSelect = select(cloudModels.map((m) => ({ value: m.id, label: m.name })), cloudCfg.model, async (v) => {
+        const saved = await window.lmx.providerSettings({ model: v });
+        if (saved && !saved.error) { applyCloudCfg(saved); renderAll(); }
+      }, { cls: 'sel-plain', width: 320 });
+      modelSelect.setAttribute('aria-label', 'Cloud model');
+      const key = h('input', { class: 'ctl-find-input', type: 'password', placeholder: cloudCfg.provider === 'openrouter' ? (cloudCfg.openrouterConfigured ? 'OpenRouter API key saved · enter to replace' : 'OpenRouter API key') : cloudCfg.provider === 'nvidia' ? (cloudCfg.nvidiaConfigured ? 'NVIDIA API key saved · enter to replace' : 'NVIDIA API key') : (cloudCfg.customConfigured ? 'Custom API key saved · enter to replace' : 'API key (optional for local endpoints)'), autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
+      key.style.width = '100%';
+      const customName = h('input', { class: 'ctl-find-input', value: cloudCfg.customName || 'Custom provider', placeholder: 'Provider name (e.g. Ollama)', autocomplete: 'off' }) as HTMLInputElement;
+      const customUrl = h('input', { class: 'ctl-find-input', value: cloudCfg.customBaseUrl || 'http://localhost:11434/v1', placeholder: 'Base URL, e.g. http://localhost:11434/v1', autocomplete: 'off' }) as HTMLInputElement;
+      customName.style.width = customUrl.style.width = '100%';
+      const saveCustom = h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => { const saved = await window.lmx.providerSettings({ customName: customName.value, customBaseUrl: customUrl.value }); if (saved && !saved.error) { applyCloudCfg(saved); const result = await window.lmx.providerModels('custom'); if (result?.models) { cloudModels = result.models; cloudNote = `${cloudModels.length} models available.`; } else cloudNote = result?.error ?? 'Custom endpoint saved.'; renderModels(); renderControls(); } else toast(saved?.error ?? 'Could not save custom endpoint.'); } }, 'Save endpoint');
+      const manualModel = h('input', { class: 'ctl-find-input', value: cloudCfg.model, placeholder: 'Model ID (e.g. llama3.1:8b)', autocomplete: 'off' }) as HTMLInputElement;
+      manualModel.style.width = '100%';
+      const saveModel = h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => { const saved = await window.lmx.providerSettings({ model: manualModel.value }); if (saved && !saved.error) { applyCloudCfg(saved); cloudNote = 'Model ID saved.'; renderModels(); renderControls(); } else toast(saved?.error ?? 'Could not save model.'); } }, 'Save model ID');
+      const saveKey = h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => {
+        if (cloudCfg.provider === 'local') { toast('Choose a cloud provider first.'); return; }
+        if (!key.value.trim()) { toast('Enter an API key first.'); return; }
+        const patch = cloudCfg.provider === 'openrouter' ? { openrouterKey: key.value.trim() } : cloudCfg.provider === 'nvidia' ? { nvidiaKey: key.value.trim() } : { customKey: key.value.trim() };
+        const saved = await window.lmx.providerSettings(patch);
+        if (saved && !saved.error) {
+          applyCloudCfg(saved); key.value = '';
+          const result = await window.lmx.providerModels(cloudCfg.provider);
+          if (result?.models) { cloudModels = result.models; cloudNote = `API key saved · ${cloudModels.length} models available.`; }
+          else cloudNote = result?.error ?? 'API key saved securely on this device.';
+          renderModels(); renderControls();
+        } else toast(saved?.error ?? 'Could not save API key.');
+      } }, 'Save API key');
+      const refresh = h('button', { class: 'btn btn-sm btn-ghost', type: 'button', disabled: cloudBusy || cloudCfg.provider === 'local', onclick: async () => {
+        if (cloudCfg.provider === 'local') return;
+        cloudBusy = true; cloudNote = 'Loading available models…'; renderModels();
+        const result = await window.lmx.providerModels(cloudCfg.provider);
+        cloudBusy = false;
+        if (result?.error) cloudNote = result.error;
+        else { cloudModels = result?.models ?? []; cloudNote = `${cloudModels.length} models available.`; }
+        renderModels(); renderControls();
+      } }, 'Load models');
+      const test = h('button', { class: 'btn btn-sm btn-ghost', type: 'button', disabled: cloudBusy || cloudCfg.provider === 'local', onclick: async () => {
+        if (cloudCfg.provider === 'local') return;
+        cloudBusy = true; cloudNote = 'Testing connection…'; renderModels();
+        const result = await window.lmx.providerTest(cloudCfg.provider);
+        cloudBusy = false;
+        cloudNote = result?.error ?? (result?.ok ? `Connection successful · ${result.models ?? 0} models found.` : 'Connection test failed.');
+        renderModels();
+      } }, 'Test connection');
+      const note = h('p', { class: 'set-note' }, cloudNote || (cloudCfg.provider === 'local' ? 'Use a downloaded model on this device.' : cloudCfg.provider === 'openrouter' ? (cloudCfg.openrouterConfigured ? 'OpenRouter key is saved. Load models to choose one.' : 'Add an OpenRouter API key to use cloud models.') : cloudCfg.provider === 'nvidia' ? (cloudCfg.nvidiaConfigured ? 'NVIDIA key is saved. Load models to choose one.' : 'Add an NVIDIA NIM API key to use cloud models.') : 'Connect any OpenAI-compatible endpoint, including Ollama or LM Studio. Enter a model ID manually if /models is unsupported. Local HTTP is allowed only for localhost.'));
+      return h('div', { class: 'card set-card' },
+        setRow('AI provider', 'Choose where text generation is processed.', provider),
+        cloudCfg.provider === 'custom' ? setRow('Custom endpoint', 'OpenAI-compatible API base URL. Ollama: http://localhost:11434/v1 · LM Studio: http://localhost:1234/v1', h('div', { class: 'row-acts' }, customName, customUrl, saveCustom)) : null,
+        cloudCfg.provider !== 'local' ? setRow('API key', 'Stored using the operating system secure credential storage. Local Ollama / LM Studio may not need a key.', h('div', { class: 'row-acts' }, key, saveKey)) : null,
+        cloudCfg.provider !== 'local' ? setRow('Model', cloudCfg.provider === 'custom' ? 'Load models if supported, or enter the model ID manually.' : 'Load the provider model list, then select the model to use.', h('div', { class: 'row-acts' }, cloudCfg.provider === 'custom' ? manualModel : modelSelect, ...(cloudCfg.provider === 'custom' ? [saveModel] : []), refresh, test)) : null,
+        note,
+      );
+    };
     const sec = (id: string, ic: string, title: string, ...body: (HTMLElement | null)[]) =>
       h('section', { class: 'set-sec', id: `set-${id}`, 'data-sec': id }, h('h3', { class: 'set-h' }, icon(ic, 16), title), ...body);
     const tabLink = (id: string, ic: string | null, label: string, fn: () => void) => h('button', { class: `set-link ${ic ? '' : 'sub'}`, 'data-tab': id, type: 'button', onclick: fn }, ic === 'turbo' ? turboMark(20) : ic ? icon(ic, 15) : null, label);
@@ -2432,6 +2572,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
             }, { cls: 'sel-plain' })),
         ),
       ),
+      sec('providers', 'cloud', 'AI provider', providerCard()),
       sec('voice', 'mic', 'Voice',
         h('div', { class: 'card set-card' },
           setRow('Voice typing', `Talk instead of typing: the mic button in the chat box turns your speech into text, fully on this ${PC}.`, select([
@@ -2885,13 +3026,18 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   }
 
   async function startVoicePc() {
+    const cloud = cloudCfg.provider !== 'local';
     if (!(await pcAllowed(true))) return;
-    const q = pcModel();
-    if (!q || !hasQwen4()) {
+    const q = cloud ? cloudModelRec() : pcModel();
+    if (!q || (cloud && q.tools !== true)) {
+      toast(cloud ? 'Choose a cloud model that advertises tool calling in Settings → AI provider.' : 'PC Maxxer (Voice) needs Qwen 4. Download it in Settings → Models first.');
+      return;
+    }
+    if (!cloud && !hasQwen4()) {
       toast('PC Maxxer (Voice) needs Qwen 4. Download it in Settings → Models first.');
       return;
     }
-    if (!qwenPicked()) {
+    if (!cloud && !qwenPicked()) {
       toast('PC Maxxer works with Qwen 4 only. Pick Qwen 4 first.');
       return;
     }
@@ -2920,7 +3066,10 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
       whisper: quickest,
       lang: store.load<string>('voiceLang', 'auto'),
       mic: store.load<string>('micId', 'default'),
-      gen: { model: q.id, variant: variantOf(q.id) ?? undefined, context: Math.max(contextLen(), Math.min(PC_MIN_CTX, ctxMax())), turbo: turboOf(q.id), think_limit: THINK[thinkLimit()] },
+      cloud,
+      workspace: agentCfg?.workspace ?? '',
+      chat: current?.id ?? '',
+      gen: { model: q.id, variant: cloud ? undefined : variantOf(q.id) ?? undefined, context: contextLen(), turbo: cloud ? false : turboOf(q.id), think_limit: THINK[thinkLimit()] },
     });
     if (!ok) toast('PC Maxxer (Voice) could not start. Is the engine running?');
   }
@@ -2933,13 +3082,14 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
 
   async function setChatPc(v: boolean) {
     if (v) {
-      const q = pcModel();
+      const cloud = cloudCfg.provider !== 'local';
+      const q = cloud ? cloudModelRec() : pcModel();
       if (!(await pcAllowed(false))) return;
-      if (!q || !hasQwen4()) {
-        toast('PC Maxxer needs Qwen 4. Download it in Settings → Models first.');
+      if (!q || (cloud && q.tools !== true) || (!cloud && !hasQwen4())) {
+        toast(cloud ? 'Choose a cloud model that supports tool calling in Settings → AI provider.' : 'PC Maxxer needs Qwen 4. Download it in Settings → Models first.');
         return;
       }
-      if (!qwenPicked()) {
+      if (!cloud && !qwenPicked()) {
         toast('PC Maxxer works with Qwen 4 only. Pick Qwen 4 first.');
         return;
       }
@@ -2950,7 +3100,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     } else {
       pcOn = v;
     }
-    toast(v ? 'PC Maxxer (Text) on: Qwen 4 uses your computer in this chat. Esc stops it.' : 'PC Maxxer (Text) off: back to a normal chat.');
+    toast(v ? 'PC Maxxer (Text) on: the selected model can use your computer in this chat. Esc stops it.' : 'PC Maxxer (Text) off: back to a normal chat.');
     renderAll();
   }
   function newChat() {
@@ -3170,11 +3320,12 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     return chat?.video && !canVideo(m) ? videoModel() ?? m : m;
   };
   const pcRun = (chat: Chat, m: ModelRec) => !chat.video && !!(chat.pc ?? pcOn) && hasQwen4() && /^qwen4/i.test(m.id);
-  const roomFor = (chat: Chat, m: ModelRec) => (chat.video ? Math.max(contextLen(), Math.min(VIDEO_MIN_CTX, ctxMax())) : pcRun(chat, m) ? Math.max(contextLen(), Math.min(PC_MIN_CTX, ctxMax())) : Math.min(chat.ctx ?? store.load<number>('context', 32768), m.context_max ?? 32768));
+  const roomFor = (chat: Chat, m: ModelRec) => cloudModelRec(m.id) ? Math.min(chat.ctx ?? contextLen(), m.context_max ?? 32768) : chat.video ? Math.max(contextLen(), Math.min(VIDEO_MIN_CTX, ctxMax())) : pcRun(chat, m) ? Math.max(contextLen(), Math.min(PC_MIN_CTX, ctxMax())) : Math.min(chat.ctx ?? store.load<number>('context', 32768), m.context_max ?? 32768);
 
   function requestFor(chat: Chat, m: ModelRec, id: string, list: EngineMsg[], opts: RunOpts) {
-    const usePc = pcRun(chat, m);
-    const useTools = usePc || ((opts.tools ?? chat.tools ?? toolsOn) && m.tools !== false);
+    const cloudMode = cloudCfg.provider !== 'local';
+    const usePc = cloudMode ? !!(chat.pc ?? pcOn) : pcRun(chat, m);
+    const useTools = cloudMode ? (usePc || ((opts.tools ?? chat.tools ?? toolsOn) && m.tools === true)) : (usePc || ((opts.tools ?? chat.tools ?? toolsOn) && m.tools !== false));
     const messages = [...list];
     if (chat.video) messages.unshift({ role: 'system', content: videoNote(chat) });
     if (opts.skill?.note) messages.unshift({ role: 'system', content: opts.skill.note });
@@ -3188,6 +3339,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   }
 
   function crowded(chat: Chat, m: ModelRec): boolean {
+    if (cloudModelRec(m.id)) return false;
     const last = chat.messages[chat.messages.length - 1];
     if (last?.role !== 'user' || chat.messages.length < 3 || pcRun(chat, m) || !chat.ctxUsed) return false;
     const extra = charsOf(historyFor(chat)) - charsOf(historyFor(chat, chat.messages.length - 1));
@@ -3206,9 +3358,13 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
       }));
       return;
     }
-    const m = modelFor(opts, chat);
-    if (!m || !isHere(m.id)) {
-      if (botRun?.chat === chat) jobFinished(chat, { role: 'assistant', text: 'The model is not on this ' + PC + ' any more.' }, 'error');
+    const requestedCloudId = opts.model ?? (chat.jobId ? jobs.find((b) => b.id === chat.jobId)?.model : undefined) ?? cloudCfg.model;
+    const cloudCandidate = cloudModelRec(requestedCloudId);
+    const cloudMode = cloudCfg.provider !== 'local' && (!chat.jobId || !opts.model || !!cloudCandidate);
+    const m = cloudMode ? cloudCandidate : modelFor(opts, chat);
+    if (!m || (cloudMode ? (!m.id || chat.video || ((opts.tools ?? chat.tools ?? toolsOn) && m.tools !== true) || ((chat.pc ?? pcOn) && m.tools !== true) || chat.messages.some((x) => !!x.files?.length)) : !isHere(m.id))) {
+      if (cloudMode) toast(!cloudCfg.model ? 'Choose a cloud model in Settings → AI provider first.' : 'This cloud model does not advertise tool calling, or this chat uses an unsupported attachment/video feature.');
+      else if (botRun?.chat === chat) jobFinished(chat, { role: 'assistant', text: 'The model is not on this ' + PC + ' any more.' }, 'error');
       return;
     }
     if (chat.skills?.length && !opts.skill && !chat.video && !chat.jobId && !(chat.pc ?? pcOn)) {
@@ -3224,8 +3380,8 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
       return;
     }
     if (!opts.hops && crowded(chat, m) && compact(chat, 'answer', opts)) return;
-    const usePc = pcRun(chat, m);
-    const useTools = usePc || ((opts.tools ?? chat.tools ?? toolsOn) && m.tools !== false);
+    const usePc = cloudMode ? !!(chat.pc ?? pcOn) : pcRun(chat, m);
+    const useTools = cloudMode ? (usePc || ((opts.tools ?? chat.tools ?? toolsOn) && m.tools !== false)) : (usePc || ((opts.tools ?? chat.tools ?? toolsOn) && m.tools !== false));
     chat.model = chat.model ?? m.id;
     if (chat.video) {
       chat.vfmt = chat.vfmt ?? store.load<string>('videoFormat', 'tiktok');
@@ -3248,7 +3404,8 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     chat.messages.push(reply);
     touch(chat);
     persist();
-    if (loadedId !== m.id) loading = true;
+    if (!cloudMode && loadedId !== m.id) loading = true;
+    else if (cloudMode) loading = false;
     renderAll();
     const el = chat === current ? msgs.querySelector<HTMLElement>(`[data-i="${chat.messages.length - 1}"]`) : null;
     const body = (el?.querySelector('.agent-steps, .md') as HTMLElement | null) ?? h('div', { class: reply.agent ? 'agent-steps' : 'md' });
@@ -3261,7 +3418,88 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     renderControls();
     const name = !chat.named && !chat.jobId && !opts.hops && chat.messages.filter((x) => x.role === 'user').length === 1;
     if (name) naming.set(id, chat);
-    whenFree(crew.mine(() => send({ ...requestFor(chat, m, id, historyFor(chat, chat.messages.indexOf(reply)), opts), fold: !usePc, ...(name ? { name } : {}) })), id);
+    if (cloudMode) {
+      const messages = historyFor(chat, chat.messages.indexOf(reply));
+      whenFree(crew.mine(() => {
+        void (async () => {
+          try {
+            const cloudHistory = [
+              ...(usePc ? [{ role: 'system', content: 'You are PC Maxxer. Use the computer tool to inspect the screen with look before acting. Work through the task rather than only explaining. Ask the user with ask before consequential actions. Each computer action also requires the user to approve it. Never enter passwords or payment details.' }] : []),
+              ...(opts.skill?.note ? [{ role: 'system', content: opts.skill.note }] : []),
+              ...(opts.note ? [{ role: 'system', content: opts.note }] : []),
+              ...messages,
+            ];
+            const plain: any[] = cloudHistory.map((x) => ({ role: x.role, content: typeof x.content === 'string' ? x.content : JSON.stringify(x.content) }));
+            const tools = useTools ? cloudToolDefs(usePc) : undefined;
+            let promptTokens = 0;
+            let completionTokens = 0;
+            let answer = '';
+            for (let hop = 0; hop < (useTools ? 12 : 1); hop++) {
+              const result = await window.lmx.providerChat({ model: m.id, messages: plain, ...(tools ? { tools, tool_choice: 'auto', parallel_tool_calls: false } : {}) });
+              if (!active || active.id !== id) return;
+              if (result?.error) throw new Error(result.error);
+              promptTokens += Number(result?.prompt_tokens) || 0;
+              completionTokens += Number(result?.completion_tokens) || 0;
+              const calls = Array.isArray(result?.tool_calls) ? result.tool_calls.slice(0, 8) : [];
+              if (!calls.length) {
+                answer = typeof result?.content === 'string' ? result.content : '';
+                break;
+              }
+              plain.push({ role: 'assistant', content: result?.content || null, tool_calls: calls });
+              for (let index = 0; index < calls.length; index++) {
+                const call = calls[index];
+                if (!call?.id || call.type !== 'function' || typeof call.function?.name !== 'string') continue;
+                let parsed: Record<string, unknown>;
+                try {
+                  parsed = JSON.parse(call.function.arguments || '{}');
+                  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Tool arguments must be an object.');
+                } catch (e) {
+                  plain.push({ role: 'tool', tool_call_id: call.id, content: 'Invalid tool arguments: ' + (e instanceof Error ? e.message : String(e)) });
+                  continue;
+                }
+                const toolCallId = (id + '-' + hop + '-' + index).slice(0, 110);
+                const args = Object.entries(parsed).map(([key, value]) => ({ key, value: typeof value === 'string' ? value : JSON.stringify(value) ?? String(value) }));
+                const outcome = await window.lmx.externalTool({
+                  id, call: toolCallId, name: call.function.name, args, workspace: chat.folder ?? agentCfg?.workspace ?? '',
+                  chat: chat.id, pc: usePc, session: usePc ? chat.id : '',
+                });
+                if (!active || active.id !== id) return;
+                const detail = outcome?.error ?? outcome?.message ?? outcome?.model ?? outcome?.detail ?? 'The tool returned no result.';
+                plain.push({ role: 'tool', tool_call_id: call.id, content: String(detail).slice(0, 12000) });
+              }
+            }
+            if (!answer && useTools) answer = 'The cloud model reached its tool-call limit before providing a final answer.';
+            if (!answer) throw new Error('The cloud model returned an empty response.');
+            reply.text = answer;
+            reply.ms = Date.now() - (reply.at ?? Date.now());
+            chat.ctxUsed = promptTokens + completionTokens || Math.round(charsOf(historyFor(chat)) * 0.3);
+            delete reply.live;
+            active = null;
+            loading = false;
+            pausing(false);
+            renderControls();
+            syncHud();
+            persist();
+            renderAll();
+          } catch (error) {
+            if (!active || active.id !== id) return;
+            const message = error instanceof Error ? error.message : String(error);
+            reply.text = reply.text || `⚠ ${message}`;
+            reply.cancelled = true;
+            delete reply.live;
+            active = null;
+            loading = false;
+            pausing(false);
+            renderControls();
+            syncHud();
+            persist();
+            renderAll();
+          }
+        })();
+      }), id);
+    } else {
+      whenFree(crew.mine(() => send({ ...requestFor(chat, m, id, historyFor(chat, chat.messages.indexOf(reply)), opts), fold: !usePc, ...(name ? { name } : {}) })), id);
+    }
   }
 
   function goOn(chat: Chat, msg: Msg, opts: RunOpts): boolean {
@@ -3720,10 +3958,10 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     stop: (id) => stopWork(id),
     openChat: (b) => openBot(b),
     pickFolder: () => window.lmx.chooseWorkspace(),
-    models: () => ctx.plan.models.filter((m) => m.runs !== false && isHere(m.id)),
+    models: () => [...ctx.plan.models.filter((m) => m.runs !== false && isHere(m.id)), ...cloudModelRecs()],
     modelFor: (b) => botModel(b),
     makerOf: (id) => makerOf(id),
-    contexts: (m) => CTX_STEPS.filter((s) => s >= 8192 && s <= (m?.context_max ?? 32768)),
+    contexts: (m) => [...new Set([...CTX_STEPS.filter((s) => s >= 8192 && s <= (m?.context_max ?? 32768)), m?.context_max ?? 32768])].sort((a, b) => a - b),
     saveSkill: async (id, text) => {
       const r = await window.lmx.skillSave(id, text);
       if (r?.error) toast(r.error);
@@ -3796,6 +4034,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   }, 1500);
 
   function jobModel(kind: string): ModelRec | null {
+    if (cloudCfg.provider !== 'local' && kind !== 'video') return cloudModelRec();
     const usable = (x: ModelRec | null | undefined): x is ModelRec => !!x && x.runs !== false && x.tools !== false && isHere(x.id) && (kind !== 'video' || canVideo(x));
     const cur = pickedModel();
     if (usable(cur)) return cur;
@@ -3803,7 +4042,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     return all.find((x) => /qwen/i.test(x.id)) ?? all[0] ?? null;
   }
   function botModel(b: Bot): ModelRec | null {
-    const own = b.model ? ctx.plan.models.find((x) => x.id === b.model && isHere(x.id)) : null;
+    const own = b.model ? (ctx.plan.models.find((x) => x.id === b.model && isHere(x.id)) ?? cloudModelRec(b.model)) : null;
     return own ?? jobModel(b.kind ?? 'agent');
   }
 

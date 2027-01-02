@@ -104,6 +104,12 @@ export interface LmxBridge {
   onEvent(cb: (msg: any) => void): () => void;
   setIcon(dataUrl: string): Promise<boolean>;
   status(): Promise<{ running: boolean; error: string | null } | null>;
+  providerSettings(patch?: { provider?: 'local' | 'openrouter' | 'nvidia' | 'custom'; model?: string; openrouterKey?: string; nvidiaKey?: string; customKey?: string; customName?: string; customBaseUrl?: string }): Promise<{ provider: 'local' | 'openrouter' | 'nvidia' | 'custom'; model: string; openrouterConfigured: boolean; nvidiaConfigured: boolean; customConfigured: boolean; customName: string; customBaseUrl: string; error?: string } | null>;
+  providerModels(provider: 'openrouter' | 'nvidia' | 'custom'): Promise<{ models?: { id: string; name: string; context_length: number | null; max_completion_tokens: number | null; tools: boolean | null; vision: boolean | null }[]; error?: string } | null>;
+  providerTest(provider: 'openrouter' | 'nvidia' | 'custom'): Promise<{ ok?: boolean; models?: number; error?: string } | null>;
+  providerChat(request: { model?: string; messages: any[]; tools?: any[]; tool_choice?: 'auto' | 'none'; parallel_tool_calls?: boolean }): Promise<{ content?: string; model?: string; tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[]; finish_reason?: string; prompt_tokens?: number; completion_tokens?: number; error?: string } | null>;
+  externalTool(request: { id: string; call: string; name: string; args: { key: string; value: string }[]; workspace: string; chat: string; pc?: boolean; session?: string }): Promise<{ type?: string; model?: string; detail?: string; message?: string; error?: string; ok?: boolean } | null>;
+
   downloads(): Promise<{ dir: string; items: DlState[] } | null>;
   download(action: 'start' | 'pause' | 'remove', model: string, variant: string): Promise<boolean>;
   chooseModelsDir(): Promise<{ dir: string; error: string | null } | null>;
@@ -158,7 +164,7 @@ export interface LmxBridge {
   openMediaDir(kind: 'videos' | 'images'): Promise<boolean>;
   pcPermission(): Promise<{ platform: string; accessibility: boolean; microphone: string; wayland: boolean } | null>;
   pcPermissionAsk(kind: 'accessibility' | 'microphone' | 'input'): Promise<boolean>;
-  pcVoice(cfg: { whisper: string; lang: string; mic: string; gen: { model: string; variant?: string; context: number; turbo?: boolean; think_limit?: number } }): Promise<boolean>;
+  pcVoice(cfg: { whisper: string; lang: string; mic: string; cloud?: boolean; workspace?: string; chat?: string; gen: { model: string; variant?: string; context: number; turbo?: boolean; think_limit?: number } }): Promise<boolean>;
   videoPrefs(p: { fmt?: string; len?: string; sound?: string; voice?: string }): Promise<boolean>;
   imagesDir(): Promise<string | null>;
   copyImage(p: string): Promise<boolean>;

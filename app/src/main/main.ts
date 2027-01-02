@@ -21,6 +21,7 @@ import { PcOverlay } from './pcOverlay';
 import { Skills } from './skills';
 import { Vault, WipeJob, runPendingWipe, scheduleWipe, validPin } from './vault';
 import { VideoMaker, VideoToolResult } from './video';
+import { cloudChat, listProviderModels, providerSettings, saveProviderSettings, testProvider } from './providers';
 
 runPendingWipe();
 
@@ -58,7 +59,7 @@ const MIME: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
-const ALLOWED = new Set(['hello', 'probe', 'bench', 'recommend', 'generate', 'cancel', 'load', 'unload', 'memory', 'forecast', 'config', 'tool_decision', 'tool_answer', 'task_stop', 'task_output', 'prime', 'transcribe', 'image', 'image_stop', 'image_status', 'image_load', 'video', 'video_stop', 'video_load']);
+const ALLOWED = new Set(['hello', 'probe', 'bench', 'recommend', 'generate', 'cancel', 'load', 'unload', 'memory', 'forecast', 'config', 'tool_decision', 'tool_answer', 'external_tool', 'task_stop', 'task_output', 'prime', 'transcribe', 'image', 'image_stop', 'image_status', 'image_load', 'video', 'video_stop', 'video_load']);
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'lmx', privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true, stream: true } },
@@ -73,15 +74,38 @@ const engineWait = new Map<string, { types: string[]; done: (m: Record<string, u
 function engineRequest(msg: Record<string, unknown>, types: string[], ms: number): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const id = String(msg.id);
-    if (!engine || !engine.send(msg)) return reject(new Error('The engine is not running.'));
+    const proc = engine;
+    if (!proc) return reject(new Error('The engine is not running.'));
     const timer = setTimeout(() => {
       engineWait.delete(id);
       reject(new Error('timed out'));
     }, ms);
     engineWait.set(id, { types, done: (m) => { clearTimeout(timer); resolve(m); } });
+    if (!proc.send(msg)) {
+      clearTimeout(timer);
+      engineWait.delete(id);
+      reject(new Error('The engine is not running.'));
+    }
   });
 }
 const pcOverlay = new PcOverlay(ORIGIN, (m) => engine?.send(m) ?? false, engineRequest, (m) => toUI(m));
+pcOverlay.setCloudHandlers(cloudChat, async (request: unknown) => {
+  if (!request || typeof request !== 'object') return { error: 'Invalid PC tool request.' };
+  const x = request as Record<string, unknown>;
+  if (typeof x.id !== 'string' || typeof x.call !== 'string' || typeof x.name !== 'string' || !Array.isArray(x.args) || !['computer', 'ask'].includes(x.name)) return { error: 'Invalid PC tool request.' };
+  const workspace = typeof x.workspace === 'string' && path.isAbsolute(x.workspace) && fsSync.existsSync(x.workspace)
+    ? x.workspace : path.join(app.getPath('documents'), 'ZTLLocal');
+  fsSync.mkdirSync(workspace, { recursive: true });
+  try {
+    const result = await engineRequest({
+      type: 'external_tool', id: x.id, call: x.call, name: x.name, args: x.args.slice(0, 32),
+      workspace, chat: typeof x.chat === 'string' ? x.chat : '', session: typeof x.session === 'string' ? x.session : '', pc: true,
+    }, ['external_tool_done'], 300_000);
+    return result;
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+});
 
 interface Settings {
   modelsDir?: string;
@@ -773,6 +797,37 @@ ipcMain.handle('lmx:videoPrefs', (e, p: unknown) => {
       return engine?.send(msg) ?? false;
     });
 
+    ipcMain.handle('lmx:providerSettings', (e, patch?: unknown) => { if (!fromOurUI(e.senderFrame?.url)) return null; try { return patch === undefined || patch === null ? providerSettings() : saveProviderSettings(patch); } catch (err) { return { error: err instanceof Error ? err.message : String(err) }; } });
+    ipcMain.handle('lmx:providerModels', async (e, provider: unknown) => { if (!fromOurUI(e.senderFrame?.url)) return null; try { return { models: await listProviderModels(provider) }; } catch (err) { return { error: err instanceof Error ? err.message : String(err) }; } });
+    ipcMain.handle('lmx:providerTest', async (e, provider: unknown) => { if (!fromOurUI(e.senderFrame?.url)) return null; try { return await testProvider(provider); } catch (err) { return { error: err instanceof Error ? err.message : String(err) }; } });
+    ipcMain.handle('lmx:providerChat', async (e, request: unknown) => { if (!fromOurUI(e.senderFrame?.url)) return null; try { return await cloudChat(request); } catch (err) { return { error: err instanceof Error ? err.message : String(err) }; } });
+    ipcMain.handle('lmx:externalTool', async (e, request: unknown) => {
+      if (!fromOurUI(e.senderFrame?.url) || !request || typeof request !== 'object') return { error: 'Invalid external tool request.' };
+      const x = request as Record<string, unknown>;
+      if (typeof x.id !== 'string' || typeof x.call !== 'string' || typeof x.name !== 'string' || !Array.isArray(x.args)) return { error: 'The tool request is incomplete.' };
+      const pc = x.pc === true;
+      const allowed = pc ? ['computer', 'ask'] : ['read', 'write', 'edit', 'find', 'shell', 'browser', 'ask'];
+      if (!allowed.includes(x.name)) return { error: 'This tool is not available to cloud agents.' };
+      const workspace = typeof x.workspace === 'string' && path.isAbsolute(x.workspace) && fsSync.existsSync(x.workspace)
+        ? x.workspace : path.join(app.getPath('documents'), 'ZTLLocal');
+      fsSync.mkdirSync(workspace, { recursive: true });
+      const id = x.id.slice(0, 100);
+      owners.set(id, typeof x.chat === 'string' ? x.chat.slice(0, 64) : '');
+      try {
+        const result = await engineRequest({
+          type: 'external_tool', id, call: x.call.slice(0, 120), name: x.name,
+          args: x.args.slice(0, 32), workspace, chat: typeof x.chat === 'string' ? x.chat.slice(0, 64) : '',
+          session: typeof x.session === 'string' ? x.session.slice(0, 80) : '', pc,
+        }, ['external_tool_done'], 300_000);
+        return result;
+      } catch (err) {
+        engine?.send({ type: 'cancel', id });
+        return { error: err instanceof Error ? err.message : String(err) };
+      } finally {
+        owners.delete(id);
+      }
+    });
+
     ipcMain.handle('lmx:status', (e) => (fromOurUI(e.senderFrame?.url) ? engineStatus : null));
 
     ipcMain.handle('lmx:downloads', async (e) => {
@@ -1257,11 +1312,14 @@ ipcMain.handle('lmx:videoPrefs', (e, p: unknown) => {
 
     ipcMain.handle('lmx:pcVoice', (e, cfg: unknown) => {
       if (!fromOurUI(e.senderFrame?.url) || !cfg || typeof cfg !== 'object') return false;
-      const c = cfg as { whisper?: unknown; lang?: unknown; mic?: unknown; gen?: { model?: unknown; variant?: unknown; context?: unknown; turbo?: unknown; think_limit?: unknown } };
+      const c = cfg as { whisper?: unknown; lang?: unknown; mic?: unknown; cloud?: unknown; workspace?: unknown; chat?: unknown; gen?: { model?: unknown; variant?: unknown; context?: unknown; turbo?: unknown; think_limit?: unknown } };
       const g = c.gen ?? {};
-      if (typeof c.whisper !== 'string' || !/^[\w.-]{1,40}$/.test(c.whisper) || typeof g.model !== 'string' || !/^[\w.-]{1,80}$/.test(g.model)) return false;
+      if (typeof c.whisper !== 'string' || !/^[\w.-]{1,40}$/.test(c.whisper) || typeof g.model !== 'string' || !/^[\w./:-]{1,200}$/.test(g.model)) return false;
       return pcOverlay.startVoice({
         whisper: c.whisper,
+        cloud: c.cloud === true,
+        workspace: typeof c.workspace === 'string' ? c.workspace.slice(0, 1000) : undefined,
+        chat: typeof c.chat === 'string' ? c.chat.slice(0, 64) : undefined,
         lang: typeof c.lang === 'string' ? c.lang.slice(0, 12) : 'auto',
         mic: typeof c.mic === 'string' ? c.mic.slice(0, 200) : 'default',
         gen: {
