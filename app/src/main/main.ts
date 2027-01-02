@@ -83,6 +83,22 @@ function engineRequest(msg: Record<string, unknown>, types: string[], ms: number
   });
 }
 const pcOverlay = new PcOverlay(ORIGIN, (m) => engine?.send(m) ?? false, engineRequest, (m) => toUI(m));
+pcOverlay.setCloudHandlers(cloudChat, async (request: unknown) => {
+  if (!request || typeof request !== 'object') return { error: 'Invalid PC tool request.' };
+  const x = request as Record<string, unknown>;
+  if (typeof x.id !== 'string' || typeof x.call !== 'string' || typeof x.name !== 'string' || !Array.isArray(x.args) || !['computer', 'ask'].includes(x.name)) return { error: 'Invalid PC tool request.' };
+  if (typeof x.workspace !== 'string' || !path.isAbsolute(x.workspace) || !fsSync.existsSync(x.workspace)) return { error: 'Choose a valid agent workspace first.' };
+  try {
+    const result = await engineRequest({
+      type: 'external_tool', id: x.id, call: x.call, name: x.name, args: x.args.slice(0, 32),
+      workspace: x.workspace, chat: typeof x.chat === 'string' ? x.chat : '', session: typeof x.session === 'string' ? x.session : '', pc: true,
+    }, ['tool_result'], 300_000);
+    pcOverlay.onEngine(result);
+    return result;
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+});
 
 interface Settings {
   modelsDir?: string;
@@ -1285,11 +1301,14 @@ ipcMain.handle('lmx:videoPrefs', (e, p: unknown) => {
 
     ipcMain.handle('lmx:pcVoice', (e, cfg: unknown) => {
       if (!fromOurUI(e.senderFrame?.url) || !cfg || typeof cfg !== 'object') return false;
-      const c = cfg as { whisper?: unknown; lang?: unknown; mic?: unknown; gen?: { model?: unknown; variant?: unknown; context?: unknown; turbo?: unknown; think_limit?: unknown } };
+      const c = cfg as { whisper?: unknown; lang?: unknown; mic?: unknown; cloud?: unknown; workspace?: unknown; chat?: unknown; gen?: { model?: unknown; variant?: unknown; context?: unknown; turbo?: unknown; think_limit?: unknown } };
       const g = c.gen ?? {};
       if (typeof c.whisper !== 'string' || !/^[\w.-]{1,40}$/.test(c.whisper) || typeof g.model !== 'string' || !/^[\w.-]{1,80}$/.test(g.model)) return false;
       return pcOverlay.startVoice({
         whisper: c.whisper,
+        cloud: c.cloud === true,
+        workspace: typeof c.workspace === 'string' ? c.workspace.slice(0, 1000) : undefined,
+        chat: typeof c.chat === 'string' ? c.chat.slice(0, 64) : undefined,
         lang: typeof c.lang === 'string' ? c.lang.slice(0, 12) : 'auto',
         mic: typeof c.mic === 'string' ? c.mic.slice(0, 200) : 'default',
         gen: {
