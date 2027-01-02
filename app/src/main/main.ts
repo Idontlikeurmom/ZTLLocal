@@ -59,7 +59,7 @@ const MIME: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
-const ALLOWED = new Set(['hello', 'probe', 'bench', 'recommend', 'generate', 'cancel', 'load', 'unload', 'memory', 'forecast', 'config', 'tool_decision', 'tool_answer', 'task_stop', 'task_output', 'prime', 'transcribe', 'image', 'image_stop', 'image_status', 'image_load', 'video', 'video_stop', 'video_load']);
+const ALLOWED = new Set(['hello', 'probe', 'bench', 'recommend', 'generate', 'cancel', 'load', 'unload', 'memory', 'forecast', 'config', 'tool_decision', 'tool_answer', 'external_tool', 'task_stop', 'task_output', 'prime', 'transcribe', 'image', 'image_stop', 'image_status', 'image_load', 'video', 'video_stop', 'video_load']);
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'lmx', privileges: { standard: true, secure: true, supportFetchAPI: true, codeCache: true, stream: true } },
@@ -778,6 +778,28 @@ ipcMain.handle('lmx:videoPrefs', (e, p: unknown) => {
     ipcMain.handle('lmx:providerModels', async (e, provider: unknown) => { if (!fromOurUI(e.senderFrame?.url)) return null; try { return { models: await listProviderModels(provider) }; } catch (err) { return { error: err instanceof Error ? err.message : String(err) }; } });
     ipcMain.handle('lmx:providerTest', async (e, provider: unknown) => { if (!fromOurUI(e.senderFrame?.url)) return null; try { return await testProvider(provider); } catch (err) { return { error: err instanceof Error ? err.message : String(err) }; } });
     ipcMain.handle('lmx:providerChat', async (e, request: unknown) => { if (!fromOurUI(e.senderFrame?.url)) return null; try { return await cloudChat(request); } catch (err) { return { error: err instanceof Error ? err.message : String(err) }; } });
+    ipcMain.handle('lmx:externalTool', async (e, request: unknown) => {
+      if (!fromOurUI(e.senderFrame?.url) || !request || typeof request !== 'object') return { error: 'Invalid external tool request.' };
+      const x = request as Record<string, unknown>;
+      if (typeof x.id !== 'string' || typeof x.call !== 'string' || typeof x.name !== 'string' || !Array.isArray(x.args)) return { error: 'The tool request is incomplete.' };
+      const pc = x.pc === true;
+      const allowed = pc ? ['computer', 'ask'] : ['read', 'write', 'edit', 'find', 'shell', 'browser', 'ask'];
+      if (!allowed.includes(x.name)) return { error: 'This tool is not available to cloud agents.' };
+      if (typeof x.workspace !== 'string' || !path.isAbsolute(x.workspace) || !fsSync.existsSync(x.workspace)) return { error: 'Choose a valid agent workspace first.' };
+      const id = x.id.slice(0, 100);
+      owners.set(id, typeof x.chat === 'string' ? x.chat.slice(0, 64) : '');
+      try {
+        const result = await engineRequest({
+          type: 'external_tool', id, call: x.call.slice(0, 120), name: x.name,
+          args: x.args.slice(0, 32), workspace: x.workspace, chat: typeof x.chat === 'string' ? x.chat.slice(0, 64) : '',
+          session: typeof x.session === 'string' ? x.session.slice(0, 80) : '', pc,
+        }, ['tool_result'], 300_000);
+        toUI(result);
+        return result;
+      } catch (err) {
+        return { error: err instanceof Error ? err.message : String(err) };
+      }
+    });
 
     ipcMain.handle('lmx:status', (e) => (fromOurUI(e.senderFrame?.url) ? engineStatus : null));
 
