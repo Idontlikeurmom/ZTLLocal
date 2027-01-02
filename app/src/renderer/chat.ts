@@ -392,7 +392,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     const meta = cloudModels.find((x) => x.id === id);
     if (!meta && id !== cloudCfg.model) return null;
     const size = meta?.context_length && meta.context_length > 0 ? meta.context_length : 32768;
-    return { id, name: meta?.name ?? id, short: meta?.name ?? id, maker: cloudCfg.provider, released: '', context: String(size), blurb: `${cloudCfg.provider} cloud model`, aa_index: null, available_in: cloudCfg.provider, fits: true, best: false, fastest: false, runs: true, tools: meta?.tools ?? false, vision: meta?.vision ?? false, context_max: size, context_max_model: size };
+    return { id, name: meta?.name ?? id, short: meta?.name ?? id, maker: cloudCfg.provider, released: '', context: String(size), blurb: `${cloudCfg.provider} cloud model`, aa_index: null, available_in: cloudCfg.provider, fits: true, best: false, fastest: false, runs: true, tools: false, vision: meta?.vision ?? false, context_max: size, context_max_model: size };
   };
   const cloudModelRecs = (): ModelRec[] => { const all = cloudModels.map((x) => cloudModelRec(x.id)).filter((x): x is ModelRec => !!x); const selected = cloudModelRec(); if (selected && !all.some((x) => x.id === selected.id)) all.unshift(selected); return all; };
   const isHere = (id: string): boolean => downloaded.has(id) || variantsOf(id).some((v) => v.status === 'done') || !!cloudModelRec(id);
@@ -3301,7 +3301,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     const cloudCandidate = cloudModelRec(requestedCloudId);
     const cloudMode = cloudCfg.provider !== 'local' && (!chat.jobId || !opts.model || !!cloudCandidate);
     const m = cloudMode ? cloudCandidate : modelFor(opts, chat);
-    if (!m || (cloudMode ? (!m.id || chat.video || (!chat.jobId && (opts.tools ?? chat.tools ?? toolsOn)) || (chat.pc ?? pcOn) || chat.messages.some((x) => !!x.files?.length)) : !isHere(m.id))) {
+    if (!m || (cloudMode ? (!m.id || chat.video || (!chat.jobId && (opts.tools ?? chat.tools ?? toolsOn) && m.tools !== false) || (chat.pc ?? pcOn) || chat.messages.some((x) => !!x.files?.length)) : !isHere(m.id))) {
       if (cloudMode) toast(!cloudCfg.model ? 'Choose a cloud model in Settings → AI provider first.' : 'Cloud chats and text-only bots are supported. Turn off Tools and PC Maxxer for ordinary chats; file attachments are not supported yet.');
       else if (botRun?.chat === chat) jobFinished(chat, { role: 'assistant', text: 'The model is not on this ' + PC + ' any more.' }, 'error');
       return;
