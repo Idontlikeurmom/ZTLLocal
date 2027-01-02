@@ -1,6 +1,6 @@
 export {};
 
-type Phase = 'start' | 'load' | 'listen' | 'hear' | 'think' | 'act' | 'question' | 'done' | 'stopped' | 'error';
+type Phase = 'start' | 'load' | 'listen' | 'hear' | 'think' | 'act' | 'question' | 'approval' | 'done' | 'stopped' | 'error';
 
 interface PcState {
   phase: Phase;
@@ -240,9 +240,9 @@ function runOrb(b: PcBridge, voice: boolean): void {
     (pcm) => b.early(toBase64(pcm), ++part),
     () => b.commit(part),
   );
-  const listening = () => voice && !!state && (state.phase === 'listen' || state.phase === 'question');
+  const listening = () => voice && !!state && (state.phase === 'listen' || state.phase === 'question' || state.phase === 'approval');
   const paint = () => {
-    wrap.dataset.state = !state || state.phase === 'load' ? 'load' : state.phase === 'error' || state.phase === 'stopped' ? 'error' : state.phase === 'done' ? 'done' : talking ? 'talk' : state.phase === 'question' ? 'ask' : state.phase === 'listen' ? 'listen' : 'work';
+    wrap.dataset.state = !state || state.phase === 'load' ? 'load' : state.phase === 'error' || state.phase === 'stopped' ? 'error' : state.phase === 'done' ? 'done' : talking ? 'talk' : state.phase === 'question' || state.phase === 'approval' ? 'ask' : state.phase === 'listen' ? 'listen' : 'work';
     prog.style.setProperty('--p', String(Math.max(0, Math.min(1, state?.progress ?? 0))));
   };
   micBtn.addEventListener('click', () => b.newInstruction());
