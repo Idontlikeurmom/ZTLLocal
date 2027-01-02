@@ -99,28 +99,39 @@ export async function testProvider(p: unknown): Promise<{ ok: true; models: numb
     return { ok: true, models: 0 };
   }
 }
-export async function cloudChat(input: unknown): Promise<{ content: string; model: string; prompt_tokens?: number; completion_tokens?: number }> {
+export interface CloudToolCall { id: string; type: 'function'; function: { name: string; arguments: string } }
+export async function cloudChat(input: unknown): Promise<{ content: string; model: string; tool_calls?: CloudToolCall[]; finish_reason?: string; prompt_tokens?: number; completion_tokens?: number }> {
   const v = read();
   if (v.provider === 'local') throw new Error('The local engine is selected.');
   if (!input || typeof input !== 'object') throw new Error('Invalid chat request.');
-  const requestedModel = (input as { model?: unknown }).model;
+  const request = input as { model?: unknown; messages?: unknown; tools?: unknown; tool_choice?: unknown; parallel_tool_calls?: unknown };
+  const requestedModel = request.model;
   const model = typeof requestedModel === 'string' && requestedModel.trim() ? requestedModel.trim().slice(0, 200) : v.model;
   if (!model) throw new Error('Enter or select a model ID first.');
-  const messages = (input as { messages?: unknown }).messages;
+  const messages = request.messages;
   if (!Array.isArray(messages) || messages.length > 200) throw new Error('Invalid message history.');
+  if (request.tools !== undefined && (!Array.isArray(request.tools) || request.tools.length > 64)) throw new Error('Invalid tool definitions.');
+  const payload: Record<string, unknown> = { model, messages, stream: false };
+  if (Array.isArray(request.tools) && request.tools.length) {
+    payload.tools = request.tools;
+    payload.tool_choice = request.tool_choice ?? 'auto';
+    payload.parallel_tool_calls = request.parallel_tool_calls ?? false;
+  }
   const response = await fetch(`${endpoint(v.provider, v)}/chat/completions`, {
     method: 'POST',
     headers: { ...(apiKey(v.provider) ? { Authorization: `Bearer ${apiKey(v.provider)}` } : {}), 'Content-Type': 'application/json',
       ...(v.provider === 'openrouter' ? { 'HTTP-Referer': 'https://github.com/Idontlikeurmom/ZTLLocal', 'X-Title': 'ZTLLocal' } : {}) },
-    body: JSON.stringify({ model, messages, stream: false }),
+    body: JSON.stringify(payload),
     signal: AbortSignal.timeout(120000),
   });
   if (!response.ok) {
     const detail = (await response.text()).slice(0, 1200);
     throw new Error(`${v.provider} request failed (${response.status}): ${detail}`);
   }
-  const body = await response.json() as { choices?: Array<{ message?: { content?: unknown } }>; model?: string; usage?: { prompt_tokens?: number; completion_tokens?: number } };
-  const content = body.choices?.[0]?.message?.content;
-  if (typeof content !== 'string') throw new Error('The selected model returned no text response.');
-  return { content, model: body.model || model, prompt_tokens: body.usage?.prompt_tokens, completion_tokens: body.usage?.completion_tokens };
+  const body = await response.json() as { choices?: Array<{ finish_reason?: string; message?: { content?: unknown; tool_calls?: CloudToolCall[] } }>; model?: string; usage?: { prompt_tokens?: number; completion_tokens?: number } };
+  const message = body.choices?.[0]?.message;
+  const content = typeof message?.content === 'string' ? message.content : '';
+  const toolCalls = Array.isArray(message?.tool_calls) ? message.tool_calls.filter((c) => typeof c?.id === 'string' && c.type === 'function' && typeof c.function?.name === 'string' && typeof c.function?.arguments === 'string').slice(0, 16) : [];
+  if (!content && !toolCalls.length) throw new Error('The selected model returned neither text nor tool calls.');
+  return { content, tool_calls: toolCalls, finish_reason: body.choices?.[0]?.finish_reason, model: body.model || model, prompt_tokens: body.usage?.prompt_tokens, completion_tokens: body.usage?.completion_tokens };
 }
