@@ -415,7 +415,9 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   const videoModel = (): ModelRec | null => (canVideo(pickedModel()) ? pickedModel() : ctx.plan.models.find((m) => canVideo(m) && isHere(m.id)) ?? ctx.plan.models.find(canVideo) ?? null);
   const model = () => {
     const b = botHere();
-    return (b && !isVideoChat() ? botModel(b) : null) ?? (cloudCfg.provider !== 'local' ? cloudModelRec() : null) ?? (isVideoChat() ? videoModel() ?? pickedModel() : pickedModel());
+    if (b && !isVideoChat()) return botModel(b);
+    if (cloudCfg.provider !== 'local') return cloudModelRec();
+    return isVideoChat() ? videoModel() ?? pickedModel() : pickedModel();
   };
   const short = (m: ModelRec | null) => m?.short ?? m?.name ?? 'the model';
   const haveModel = () => !!model() && (cloudCfg.provider !== 'local' || isHere(model()!.id));
