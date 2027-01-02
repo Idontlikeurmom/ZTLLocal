@@ -939,13 +939,25 @@ fn handle(msg: Json, state: &Shared) {
             }
             let state = Arc::clone(state);
             std::thread::spawn(move || {
-                let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    runtime::run_external_tool(&gid, &cid, &call, cfg, cancel, rx);
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    runtime::run_external_tool(&gid, &cid, &call, cfg, cancel, rx)
                 }));
-                let mut s = lock(&state);
-                s.gens.remove(&gid);
-                s.agents.remove(&gid);
-                s.last_activity = Instant::now();
+                {
+                    let mut s = lock(&state);
+                    s.gens.remove(&gid);
+                    s.agents.remove(&gid);
+                    s.last_activity = Instant::now();
+                }
+                let done = match result {
+                    Ok(out) => Json::obj()
+                        .set("type", "external_tool_done").set("id", gid.as_str()).set("call", cid.as_str())
+                        .set("ok", out.ok).set("title", out.title).set("detail", out.detail).set("model", out.model)
+                        .set("path", out.path).set("added", out.added).set("removed", out.removed),
+                    Err(_) => Json::obj()
+                        .set("type", "external_tool_done").set("id", gid.as_str()).set("call", cid.as_str())
+                        .set("ok", false).set("error", "The native tool executor failed unexpectedly."),
+                };
+                ipc::send(&done);
             });
         }
 
