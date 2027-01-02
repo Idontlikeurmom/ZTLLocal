@@ -74,12 +74,18 @@ const engineWait = new Map<string, { types: string[]; done: (m: Record<string, u
 function engineRequest(msg: Record<string, unknown>, types: string[], ms: number): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const id = String(msg.id);
-    if (!engine || !engine.send(msg)) return reject(new Error('The engine is not running.'));
+    const proc = engine;
+    if (!proc) return reject(new Error('The engine is not running.'));
     const timer = setTimeout(() => {
       engineWait.delete(id);
       reject(new Error('timed out'));
     }, ms);
     engineWait.set(id, { types, done: (m) => { clearTimeout(timer); resolve(m); } });
+    if (!proc.send(msg)) {
+      clearTimeout(timer);
+      engineWait.delete(id);
+      reject(new Error('The engine is not running.'));
+    }
   });
 }
 const pcOverlay = new PcOverlay(ORIGIN, (m) => engine?.send(m) ?? false, engineRequest, (m) => toUI(m));
