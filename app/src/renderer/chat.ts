@@ -3424,6 +3424,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
         void (async () => {
           try {
             const cloudHistory = [
+              ...(usePc ? [{ role: 'system', content: 'You are PC Maxxer. Use the computer tool to inspect the screen with look before acting. Work through the task rather than only explaining. Ask the user with ask before consequential actions. Each computer action also requires the user to approve it. Never enter passwords or payment details.' }] : []),
               ...(opts.skill?.note ? [{ role: 'system', content: opts.skill.note }] : []),
               ...(opts.note ? [{ role: 'system', content: opts.note }] : []),
               ...messages,
