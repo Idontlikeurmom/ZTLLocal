@@ -3082,14 +3082,14 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
 
   async function setChatPc(v: boolean) {
     if (v) {
-      if (cloudCfg.provider !== 'local') { toast('PC Maxxer computer control currently requires a local Qwen 4 model. Cloud computer-control support is not implemented yet.'); return; }
-      const q = pcModel();
+      const cloud = cloudCfg.provider !== 'local';
+      const q = cloud ? cloudModelRec() : pcModel();
       if (!(await pcAllowed(false))) return;
-      if (!q || !hasQwen4()) {
-        toast('PC Maxxer needs Qwen 4. Download it in Settings → Models first.');
+      if (!q || (cloud && q.tools !== true) || (!cloud && !hasQwen4())) {
+        toast(cloud ? 'Choose a cloud model that supports tool calling in Settings → AI provider.' : 'PC Maxxer needs Qwen 4. Download it in Settings → Models first.');
         return;
       }
-      if (!qwenPicked()) {
+      if (!cloud && !qwenPicked()) {
         toast('PC Maxxer works with Qwen 4 only. Pick Qwen 4 first.');
         return;
       }
@@ -3100,7 +3100,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     } else {
       pcOn = v;
     }
-    toast(v ? 'PC Maxxer (Text) on: Qwen 4 uses your computer in this chat. Esc stops it.' : 'PC Maxxer (Text) off: back to a normal chat.');
+    toast(v ? 'PC Maxxer (Text) on: the selected model can use your computer in this chat. Esc stops it.' : 'PC Maxxer (Text) off: back to a normal chat.');
     renderAll();
   }
   function newChat() {
