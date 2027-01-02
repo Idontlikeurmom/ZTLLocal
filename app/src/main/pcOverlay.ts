@@ -525,8 +525,8 @@ export class PcOverlay {
     }
     if (answering && this.id && call) {
       if (approval) {
-        const yes = /\\b(yes|yeah|yep|allow|approve|go ahead)\\b/i.test(text.trim());
-        const no = /\\b(no|nope|deny|decline)\\b/i.test(text.trim());
+        const yes = /\b(yes|yeah|yep|allow|approve|go ahead)\b/i.test(text.trim());
+        const no = /\b(no|nope|deny|decline)\b/i.test(text.trim());
         if (!yes && !no) {
           this.say('Please say yes or no.', 'ask');
           this.update({ phase: 'approval' });
