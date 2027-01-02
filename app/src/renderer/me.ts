@@ -57,8 +57,8 @@ export function createMe(open: (page: 'app' | 'models') => void) {
   const separator = h('span', { class: 'me-line' });
   const showUsage = (provider: string) => {
     const visible = provider === 'local';
-    usage.hidden = !visible;
-    separator.hidden = !visible;
+    usage.classList.toggle('hidden', !visible);
+    separator.classList.toggle('hidden', !visible);
   };
   showUsage('loading');
   void window.lmx.providerSettings().then((cfg) => showUsage(cfg?.provider ?? 'local'));
