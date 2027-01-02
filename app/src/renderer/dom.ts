@@ -140,15 +140,9 @@ export function icon(name: keyof typeof ICONS | string, size = 18): SVGElement {
   return s;
 }
 
-export const LOGO_ORANGE = '#EE6A1F';
-export const LOGO_L = 'M12.5 17H18.5V41H27.5V47H12.5Z';
-export const LOGO_M = 'M30.5 47V17H36.5L41 29L45.5 17H51.5V47H46V29.5L43 38H39L36 29.5V47Z';
-
 export function logo(size = 32): SVGElement {
-  const s = svgEl('svg', { viewBox: '0 0 64 64', width: size, height: size, class: 'logo', role: 'img', 'aria-label': 'LocalMaxxer' });
-  s.appendChild(svgEl('rect', { x: 2, y: 2, width: 60, height: 60, rx: 14, fill: LOGO_ORANGE }));
-  s.appendChild(svgEl('path', { d: LOGO_L, fill: '#141413' }));
-  s.appendChild(svgEl('path', { d: LOGO_M, fill: '#141413' }));
+  const s = svgEl('svg', { viewBox: '0 0 64 64', width: size, height: size, class: 'logo', role: 'img', 'aria-label': 'ZTLLocal' });
+  s.appendChild(svgEl('image', { href: 'app-icon.png', x: 0, y: 0, width: 64, height: 64, preserveAspectRatio: 'xMidYMid meet' }));
   return s;
 }
 
@@ -156,9 +150,7 @@ const SPARKS = ['M75 44l3.4-2.6-.4 3.4 3.6-2.4', 'M76 57l3-1.6-.9 3.2 2.6-.4', '
 
 export function turboMark(size = 20): SVGElement {
   const s = svgEl('svg', { viewBox: '0 0 76 76', width: size, height: size, class: 'turbo-mark', 'aria-hidden': 'true' });
-  s.appendChild(svgEl('rect', { x: 2, y: 2, width: 60, height: 60, rx: 14, fill: LOGO_ORANGE }));
-  s.appendChild(svgEl('path', { d: LOGO_L, fill: '#141413' }));
-  s.appendChild(svgEl('path', { d: LOGO_M, fill: '#141413' }));
+  s.appendChild(svgEl('image', { href: 'app-icon.png', x: 2, y: 2, width: 60, height: 60, preserveAspectRatio: 'xMidYMid meet' }));
   s.appendChild(svgEl('path', { class: 'tm-bolt', d: 'M64.8 37L48 57.8H58.4L54.4 72.2L72.8 49.8H62.4Z' }));
   SPARKS.forEach((d, i) => {
     const p = svgEl('path', { class: 'tm-spark', d });
