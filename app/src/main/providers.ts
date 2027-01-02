@@ -77,8 +77,14 @@ export interface ProviderModel { id: string; name: string; context_length: numbe
   if (p !== 'openrouter' && p !== 'nvidia' && p !== 'custom') throw new Error('Choose a cloud provider first.');
   const v = read(), key = apiKey(p), response = await fetch(`${endpoint(p, v)}/models`, { headers: key ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20000) });
   if (!response.ok) throw new Error(`Model listing failed (${response.status}). You can enter the model ID manually if this API does not expose /models.`);
-  const body = await response.json() as { data?: Array<{ id?: string; name?: string }> };
-  return (body.data ?? []).filter((m) => typeof m.id === 'string').slice(0, 500).map((m) => ({ id: m.id!, name: m.name || m.id! }));
+  const body = await response.json() as { data?: Array<{ id?: string; name?: string; context_length?: number; context_window?: number; max_model_len?: number; top_provider?: { context_length?: number; max_completion_tokens?: number }; supported_parameters?: string[]; architecture?: { input_modalities?: string[] } }> };
+  return (body.data ?? []).filter((m) => typeof m.id === 'string').slice(0, 2000).map((m) => ({
+    id: m.id!, name: m.name || m.id!,
+    context_length: [m.context_length, m.context_window, m.max_model_len, m.top_provider?.context_length].find((n) => typeof n === 'number' && n > 0) ?? null,
+    max_completion_tokens: typeof m.top_provider?.max_completion_tokens === 'number' ? m.top_provider.max_completion_tokens : null,
+    tools: Array.isArray(m.supported_parameters) ? m.supported_parameters.includes('tools') : null,
+    vision: Array.isArray(m.architecture?.input_modalities) ? m.architecture!.input_modalities!.some((x) => /image|video/i.test(x)) : /vision|vl|multimodal/i.test(m.id!),
+  }));
 }
 export async function testProvider(p: unknown): Promise<{ ok: true; models: number }> {
   try {
