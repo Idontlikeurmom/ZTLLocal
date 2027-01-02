@@ -3458,7 +3458,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
                   continue;
                 }
                 const toolCallId = (id + '-' + hop + '-' + index).slice(0, 110);
-                const args = Object.entries(parsed).map(([key, value]) => ({ key, value: typeof value === 'string' ? value : JSON.stringify(value) }));
+                const args = Object.entries(parsed).map(([key, value]) => ({ key, value: typeof value === 'string' ? value : JSON.stringify(value) ?? String(value) }));
                 const outcome = await window.lmx.externalTool({
                   id, call: toolCallId, name: call.function.name, args, workspace: chat.folder ?? agentCfg?.workspace ?? '',
                   chat: chat.id, pc: usePc, session: usePc ? chat.id : '',
