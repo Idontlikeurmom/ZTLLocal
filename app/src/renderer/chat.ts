@@ -554,7 +554,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
             if (!isCloud && reload) loadModel(m.id);
             else if (!isCloud && loadNow && !loading && !answering()) loadModel(m.id);
           },
-        }, makerMark(makerOf(m.id), 22), h('span', { class: 'ctl-item-text' }, h('span', { class: 'ctl-item-name' }, m.name, m.vision ? h('span', { class: 'name-eye', 'data-tip': 'Understands pictures', 'aria-label': 'Understands pictures' }, icon('eye', 14)) : null), h('span', { class: 'ctl-item-sub' }, [bitsOf(v?.variant) ? `${bitsOf(v?.variant)}-bit` : v?.label, m.moe === undefined ? null : m.moe ? 'MoE' : 'Dense', isLoaded ? 'Loaded' : null, inTurbo(m.id) && turboOf(m.id) ? 'Turbo' : null].filter(Boolean).join(' · '))));
+        }, makerMark(makerOf(m.id), 22), h('span', { class: 'ctl-item-text' }, h('span', { class: 'ctl-item-name' }, m.name, m.vision ? h('span', { class: 'name-eye', 'data-tip': 'Understands pictures', 'aria-label': 'Understands pictures' }, icon('eye', 14)) : null), h('span', { class: 'ctl-item-sub' }, [cloudModelRec(m.id) ? `${cloudCfg.provider} · ${ctxLabel(m.context_max ?? 32768)} context` : bitsOf(v?.variant) ? `${bitsOf(v?.variant)}-bit` : v?.label, m.moe === undefined ? null : m.moe ? 'MoE' : 'Dense', isLoaded ? 'Loaded' : null, inTurbo(m.id) && turboOf(m.id) ? 'Turbo' : null].filter(Boolean).join(' · '))));
       });
     });
   }
@@ -2379,9 +2379,9 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     }, icon('trash', 14), clearArmed ? `Click again to delete all ${chats.length}` : 'Clear all chats');
     const loadSw = h('button', {
       class: `switch ${lm ? 'on' : ''}`, role: 'switch', 'aria-checked': String(!!lm), type: 'button',
-      disabled: loading || answering() || (!lm && !haveModel()),
-      title: lm ? 'Unload and free the memory' : 'Load the model now',
-      onclick: () => { if (lm) unloadModel(); else if (cm) loadModel(cm.id); },
+      disabled: cloudCfg.provider !== 'local' || loading || answering() || (!lm && !haveModel()),
+      title: cloudCfg.provider !== 'local' ? 'Cloud models do not use local model memory' : lm ? 'Unload and free the memory' : 'Load the model now',
+      onclick: () => { if (cloudCfg.provider === 'local') { if (lm) unloadModel(); else if (cm) loadModel(cm.id); } },
     }, h('span', { class: 'knob' }));
     const providerCard = (): HTMLElement => {
       const provider = select([
@@ -2391,7 +2391,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
         { value: 'custom', label: 'Custom API (OpenAI-compatible)' },
       ], cloudCfg.provider, async (v) => {
         const saved = await window.lmx.providerSettings({ provider: v as CloudProvider, model: '' });
-        if (saved && !saved.error) { cloudCfg = saved; cloudModels = []; cloudNote = ''; renderModels(); }
+        if (saved && !saved.error) { cloudCfg = saved; cloudModels = []; cloudNote = ''; renderModels(); renderControls(); }
         else toast(saved?.error ?? 'Could not save provider.');
       }, { cls: 'sel-plain', width: 260 });
       const modelSelect = select(cloudModels.map((m) => ({ value: m.id, label: m.name })), cloudCfg.model, async (v) => {
@@ -2407,7 +2407,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
       const saveCustom = h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => { const saved = await window.lmx.providerSettings({ customName: customName.value, customBaseUrl: customUrl.value }); if (saved && !saved.error) { cloudCfg = saved; cloudNote = 'Custom endpoint saved.'; renderModels(); } else toast(saved?.error ?? 'Could not save custom endpoint.'); } }, 'Save endpoint');
       const manualModel = h('input', { class: 'ctl-find-input', value: cloudCfg.model, placeholder: 'Model ID (e.g. llama3.1:8b)', autocomplete: 'off' }) as HTMLInputElement;
       manualModel.style.width = '100%';
-      const saveModel = h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => { const saved = await window.lmx.providerSettings({ model: manualModel.value }); if (saved && !saved.error) { cloudCfg = saved; cloudNote = 'Model ID saved.'; renderModels(); } else toast(saved?.error ?? 'Could not save model.'); } }, 'Save model ID');
+      const saveModel = h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => { const saved = await window.lmx.providerSettings({ model: manualModel.value }); if (saved && !saved.error) { cloudCfg = saved; cloudNote = 'Model ID saved.'; renderModels(); renderControls(); } else toast(saved?.error ?? 'Could not save model.'); } }, 'Save model ID');
       const saveKey = h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => {
         if (cloudCfg.provider === 'local') { toast('Choose a cloud provider first.'); return; }
         if (!key.value.trim()) { toast('Enter an API key first.'); return; }
@@ -3272,7 +3272,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     return chat?.video && !canVideo(m) ? videoModel() ?? m : m;
   };
   const pcRun = (chat: Chat, m: ModelRec) => !chat.video && !!(chat.pc ?? pcOn) && hasQwen4() && /^qwen4/i.test(m.id);
-  const roomFor = (chat: Chat, m: ModelRec) => (chat.video ? Math.max(contextLen(), Math.min(VIDEO_MIN_CTX, ctxMax())) : pcRun(chat, m) ? Math.max(contextLen(), Math.min(PC_MIN_CTX, ctxMax())) : Math.min(chat.ctx ?? store.load<number>('context', 32768), m.context_max ?? 32768));
+  const roomFor = (chat: Chat, m: ModelRec) => cloudModelRec(m.id) ? Math.min(chat.ctx ?? contextLen(), m.context_max ?? 32768) : chat.video ? Math.max(contextLen(), Math.min(VIDEO_MIN_CTX, ctxMax())) : pcRun(chat, m) ? Math.max(contextLen(), Math.min(PC_MIN_CTX, ctxMax())) : Math.min(chat.ctx ?? store.load<number>('context', 32768), m.context_max ?? 32768);
 
   function requestFor(chat: Chat, m: ModelRec, id: string, list: EngineMsg[], opts: RunOpts) {
     const cloudMode = cloudCfg.provider !== 'local';
@@ -3291,6 +3291,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   }
 
   function crowded(chat: Chat, m: ModelRec): boolean {
+    if (cloudModelRec(m.id)) return false;
     const last = chat.messages[chat.messages.length - 1];
     if (last?.role !== 'user' || chat.messages.length < 3 || pcRun(chat, m) || !chat.ctxUsed) return false;
     const extra = charsOf(historyFor(chat)) - charsOf(historyFor(chat, chat.messages.length - 1));
