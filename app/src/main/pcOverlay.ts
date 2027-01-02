@@ -10,9 +10,12 @@ export interface VoiceCfg {
   lang: string;
   mic: string;
   gen: { model: string; variant?: string; context: number; turbo?: boolean; think_limit?: number };
+  cloud?: boolean;
+  workspace?: string;
+  chat?: string;
 }
 
-type Phase = 'start' | 'load' | 'listen' | 'hear' | 'think' | 'act' | 'question' | 'done' | 'stopped' | 'error';
+type Phase = 'start' | 'load' | 'listen' | 'hear' | 'think' | 'act' | 'question' | 'approval' | 'done' | 'stopped' | 'error';
 
 interface OrbState {
   phase: Phase;
@@ -104,6 +107,13 @@ export class PcOverlay {
   private session = '';
   private readying: { id: string; timer: NodeJS.Timeout } | null = null;
   private part: { n: number; text: Promise<string> } | null = null;
+  private cloudChat: ((request: unknown) => Promise<any>) | null = null;
+  private cloudTool: ((request: unknown) => Promise<any>) | null = null;
+
+  setCloudHandlers(chat: (request: unknown) => Promise<any>, tool: (request: unknown) => Promise<any>): void {
+    this.cloudChat = chat;
+    this.cloudTool = tool;
+  }
 
   constructor(private origin: string, private send: Send, private request: Request, private notify: (m: Record<string, unknown>) => void) {
     ipcMain.on('pcx:stop', (e) => {
@@ -232,6 +242,15 @@ export class PcOverlay {
       this.lastWindow = '';
     }
     this.voice = cfg;
+    if (cfg.cloud) {
+      this.voiceUi(true, true);
+      this.hideHost();
+      this.openOrb('voice');
+      this.openCaption();
+      this.update({ phase: 'listen', mic: cfg.mic, progress: 1, listenAt: Date.now() });
+      this.say('Ready. Tell me what to do.', 'note');
+      return true;
+    }
     this.voiceUi(true, false);
     this.hideHost();
     this.openOrb('voice');
@@ -491,7 +510,7 @@ export class PcOverlay {
 
   private async heard(n: number): Promise<void> {
     if (!this.voice || this.part?.n !== n) return;
-    const answering = this.state.phase === 'question' && !!this.state.call;
+    const answering = (this.state.phase === 'question' || this.state.phase === 'approval') && !!this.state.call;
     if (this.id && !answering) return;
     const call = this.state.call;
     const runId = this.id;
@@ -504,10 +523,24 @@ export class PcOverlay {
       return;
     }
     if (answering && this.id && call) {
-      this.send({ type: 'tool_answer', id: this.id, call, text });
-      this.acts.push(`you asked and the user answered "${text.slice(0, 60)}"`);
-      this.say(`“${text}”`, 'note');
-      this.update({ phase: 'act', call: undefined });
+      if (this.state.phase === 'approval') {
+        const yes = /^(yes|yeah|yep|allow|approve|go ahead|do it)$/i.test(text.trim());
+        const no = /^(no|nope|deny|decline|don't|do not)$/i.test(text.trim());
+        if (!yes && !no) {
+          this.say('Please say yes or no.', 'ask');
+          this.update({ phase: 'approval' });
+          return;
+        }
+        this.send({ type: 'tool_decision', id: this.id, call, allow: yes, always: false });
+        this.acts.push(yes ? 'you approved an action' : 'you declined an action');
+        this.say(yes ? 'Approved.' : 'Declined.', 'note');
+        this.update({ phase: 'act', call: undefined });
+      } else {
+        this.send({ type: 'tool_answer', id: this.id, call, text });
+        this.acts.push(`you asked and the user answered "${text.slice(0, 60)}"`);
+        this.say(`“${text}”`, 'note');
+        this.update({ phase: 'act', call: undefined });
+      }
       return;
     }
     this.runVoice(text);
@@ -527,6 +560,10 @@ export class PcOverlay {
     this.update({ phase: 'think' });
     this.say(`“${text}”`, 'note');
     this.openGlows();
+    if (v.cloud) {
+      void this.runCloudVoice(text, id);
+      return;
+    }
     const messages = [{ role: 'system', content: VOICE_NOTE + this.memory() }, { role: 'user', content: text }];
     const ok = this.send({
       type: 'generate',
@@ -599,6 +636,10 @@ export class PcOverlay {
       this.update({ phase: 'question', call: String(m.call ?? ''), listenAt: Date.now() });
       if (this.voiceRun) this.say(String(m.question ?? ''), 'ask');
       else this.showHost();
+    } else if (t === 'tool_ask') {
+      this.update({ phase: 'approval', call: String(m.call ?? ''), listenAt: Date.now() });
+      if (this.voiceRun) this.say('This action needs approval. Say yes or no.', 'ask');
+      else this.showHost();
     } else if (t === 'tool_result') {
       const detail = String(m.detail ?? '').split('\n')[0];
       const title = String(m.title ?? '');
@@ -613,6 +654,74 @@ export class PcOverlay {
     } else if (t === 'error') {
       if (this.voiceRun) this.voiceDone(false, String(m.message ?? 'Something went wrong.'));
       else this.finish('error');
+    }
+  }
+
+  private async runCloudVoice(text: string, id: string): Promise<void> {
+    const v = this.voice;
+    if (!v || !this.cloudChat || !this.cloudTool) {
+      this.voiceDone(false, 'Cloud voice is not configured.');
+      return;
+    }
+    const messages: any[] = [
+      { role: 'system', content: VOICE_NOTE + this.memory() + '\\nUse the computer tool to inspect and control the PC. Ask the user before consequential actions.' },
+      { role: 'user', content: text },
+    ];
+    const tools = [{
+      type: 'function',
+      function: {
+        name: 'computer',
+        description: 'Control the user PC. Use look first to inspect controls. Actions: look, open, close, focus, click, double_click, right_click, type, key, scroll, drag, move, wait.',
+        parameters: { type: 'object', properties: {
+          action: { type: 'string' }, id: { type: 'string' }, x: { type: 'integer' }, y: { type: 'integer' },
+          to_id: { type: 'string' }, to_x: { type: 'integer' }, to_y: { type: 'integer' }, text: { type: 'string' },
+          enter: { type: 'boolean' }, keys: { type: 'string' }, app: { type: 'string' }, window: { type: 'string' },
+          amount: { type: 'integer' }, ms: { type: 'integer' }, confirmed: { type: 'boolean' },
+        }, required: ['action'] },
+      },
+    }, {
+      type: 'function', function: { name: 'ask', description: 'Ask the user a question and wait for their answer.', parameters: { type: 'object', properties: { question: { type: 'string' } }, required: ['question'] } },
+    }];
+    try {
+      for (let hop = 0; hop < 12; hop++) {
+        const result = await this.cloudChat({ model: v.gen.model, messages, tools, tool_choice: 'auto', parallel_tool_calls: false });
+        if (this.id !== id || !this.voice) return;
+        if (result?.error) throw new Error(result.error);
+        const calls = Array.isArray(result?.tool_calls) ? result.tool_calls.slice(0, 4) : [];
+        if (!calls.length) {
+          const answer = typeof result?.content === 'string' ? result.content.trim() : '';
+          if (!answer) throw new Error('The cloud model returned an empty response.');
+          this.lastReply = answer;
+          this.say(answer);
+          this.voiceDone(false, '');
+          return;
+        }
+        messages.push({ role: 'assistant', content: result.content || null, tool_calls: calls });
+        for (let i = 0; i < calls.length; i++) {
+          const call = calls[i];
+          if (!call?.id || call.type !== 'function' || !['computer', 'ask'].includes(call.function?.name)) continue;
+          let parsed: Record<string, unknown>;
+          try {
+            parsed = JSON.parse(call.function.arguments || '{}');
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Invalid tool arguments.');
+          } catch (error) {
+            messages.push({ role: 'tool', tool_call_id: call.id, content: 'Invalid tool arguments.' });
+            continue;
+          }
+          const callId = (id + '-' + hop + '-' + i).slice(0, 110);
+          const args = Object.entries(parsed).map(([key, value]) => ({ key, value: typeof value === 'string' ? value : JSON.stringify(value) }));
+          const outcome = await this.cloudTool({
+            id, call: callId, name: call.function.name, args, workspace: v.workspace ?? '', chat: v.chat ?? this.session,
+            pc: true, session: this.session,
+          });
+          if (this.id !== id || !this.voice) return;
+          const detail = outcome?.error ?? outcome?.model ?? outcome?.detail ?? 'No tool result.';
+          messages.push({ role: 'tool', tool_call_id: call.id, content: String(detail).slice(0, 10000) });
+        }
+      }
+      throw new Error('The cloud model reached its tool-call limit.');
+    } catch (error) {
+      if (this.id === id) this.voiceDone(false, error instanceof Error ? error.message : String(error));
     }
   }
 
