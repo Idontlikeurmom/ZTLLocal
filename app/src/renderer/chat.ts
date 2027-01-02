@@ -3464,7 +3464,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
                   chat: chat.id, pc: usePc, session: usePc ? chat.id : '',
                 });
                 if (!active || active.id !== id) return;
-                const detail = outcome?.error ?? outcome?.model ?? outcome?.detail ?? 'The tool returned no result.';
+                const detail = outcome?.error ?? outcome?.message ?? outcome?.model ?? outcome?.detail ?? 'The tool returned no result.';
                 plain.push({ role: 'tool', tool_call_id: call.id, content: String(detail).slice(0, 12000) });
               }
             }
