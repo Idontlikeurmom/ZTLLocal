@@ -3026,14 +3026,18 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   }
 
   async function startVoicePc() {
-    if (cloudCfg.provider !== 'local') { toast('PC Maxxer Voice currently requires a local Qwen 4 model. Cloud computer-control support is not implemented yet.'); return; }
+    const cloud = cloudCfg.provider !== 'local';
     if (!(await pcAllowed(true))) return;
-    const q = pcModel();
-    if (!q || !hasQwen4()) {
+    const q = cloud ? cloudModelRec() : pcModel();
+    if (!q || (cloud && q.tools !== true)) {
+      toast(cloud ? 'Choose a cloud model that advertises tool calling in Settings → AI provider.' : 'PC Maxxer (Voice) needs Qwen 4. Download it in Settings → Models first.');
+      return;
+    }
+    if (!cloud && !hasQwen4()) {
       toast('PC Maxxer (Voice) needs Qwen 4. Download it in Settings → Models first.');
       return;
     }
-    if (!qwenPicked()) {
+    if (!cloud && !qwenPicked()) {
       toast('PC Maxxer works with Qwen 4 only. Pick Qwen 4 first.');
       return;
     }
@@ -3062,7 +3066,10 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
       whisper: quickest,
       lang: store.load<string>('voiceLang', 'auto'),
       mic: store.load<string>('micId', 'default'),
-      gen: { model: q.id, variant: variantOf(q.id) ?? undefined, context: Math.max(contextLen(), Math.min(PC_MIN_CTX, ctxMax())), turbo: turboOf(q.id), think_limit: THINK[thinkLimit()] },
+      cloud,
+      workspace: agentCfg?.workspace ?? '',
+      chat: current?.id ?? '',
+      gen: { model: q.id, variant: cloud ? undefined : variantOf(q.id) ?? undefined, context: contextLen(), turbo: cloud ? false : turboOf(q.id), think_limit: THINK[thinkLimit()] },
     });
     if (!ok) toast('PC Maxxer (Voice) could not start. Is the engine running?');
   }
