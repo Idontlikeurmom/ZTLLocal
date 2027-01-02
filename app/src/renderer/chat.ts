@@ -3445,7 +3445,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
                 answer = typeof result?.content === 'string' ? result.content : '';
                 break;
               }
-              plain.push({ role: 'assistant', content: result.content || null, tool_calls: calls });
+              plain.push({ role: 'assistant', content: result?.content || null, tool_calls: calls });
               for (let index = 0; index < calls.length; index++) {
                 const call = calls[index];
                 if (!call?.id || call.type !== 'function' || typeof call.function?.name !== 'string') continue;
