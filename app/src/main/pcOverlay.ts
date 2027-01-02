@@ -510,7 +510,8 @@ export class PcOverlay {
 
   private async heard(n: number): Promise<void> {
     if (!this.voice || this.part?.n !== n) return;
-    const answering = (this.state.phase === 'question' || this.state.phase === 'approval') && !!this.state.call;
+    const approval = this.state.phase === 'approval' && !!this.state.call;
+    const answering = (this.state.phase === 'question' || approval) && !!this.state.call;
     if (this.id && !answering) return;
     const call = this.state.call;
     const runId = this.id;
@@ -518,12 +519,12 @@ export class PcOverlay {
     const text = await this.part.text;
     if (!this.voice || this.id !== runId || this.state.phase !== 'hear') return;
     if (NOISE.test(text)) {
-      this.update({ phase: answering ? 'question' : 'listen', listenAt: Date.now() });
+      this.update({ phase: approval ? 'approval' : answering ? 'question' : 'listen', listenAt: Date.now() });
       if (!text) this.say('Didn’t catch that. Try again.', 'note');
       return;
     }
     if (answering && this.id && call) {
-      if (this.state.phase === 'approval') {
+      if (approval) {
         const yes = /^(yes|yeah|yep|allow|approve|go ahead|do it)$/i.test(text.trim());
         const no = /^(no|nope|deny|decline|don't|do not)$/i.test(text.trim());
         if (!yes && !no) {
