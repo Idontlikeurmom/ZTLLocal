@@ -813,6 +813,7 @@ ipcMain.handle('lmx:videoPrefs', (e, p: unknown) => {
         toUI(result);
         return result;
       } catch (err) {
+        engine?.send({ type: 'cancel', id });
         return { error: err instanceof Error ? err.message : String(err) };
       }
     });
