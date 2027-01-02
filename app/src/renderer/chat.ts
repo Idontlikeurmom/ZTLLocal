@@ -255,10 +255,10 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   let agentCfg: AgentSettings | null = null;
   type CloudProvider = 'local' | 'openrouter' | 'nvidia' | 'custom';
   let cloudCfg: { provider: CloudProvider; model: string; openrouterConfigured: boolean; nvidiaConfigured: boolean; customConfigured: boolean; customName: string; customBaseUrl: string } = { provider: 'local', model: '', openrouterConfigured: false, nvidiaConfigured: false, customConfigured: false, customName: '', customBaseUrl: '' };
-  let cloudModels: { id: string; name: string }[] = [];
+  let cloudModels: { id: string; name: string; context_length: number | null; max_completion_tokens: number | null; tools: boolean | null; vision: boolean | null }[] = [];
   let cloudNote = '';
   let cloudBusy = false;
-  void window.lmx.providerSettings().then((v) => { if (v && !v.error) { cloudCfg = v; renderModels(); } });
+  void window.lmx.providerSettings().then(async (v) => { if (v && !v.error) { cloudCfg = v; if (v.provider !== 'local' && (v.openrouterConfigured || v.nvidiaConfigured || v.customConfigured)) { const r = await window.lmx.providerModels(v.provider); if (r?.models) cloudModels = r.models; } renderModels(); renderControls(); } });
   const browsers = new Map<string, BrowserInfo>();
   let browserFor = '';
   function syncBrowser() {
@@ -387,7 +387,14 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     return true;
   };
   syncOwn();
-  const isHere = (id: string): boolean => downloaded.has(id) || variantsOf(id).some((v) => v.status === 'done');
+  const cloudModelRec = (id = cloudCfg.model): ModelRec | null => {
+    if (cloudCfg.provider === 'local' || !id) return null;
+    const meta = cloudModels.find((x) => x.id === id);
+    const size = meta?.context_length && meta.context_length > 0 ? meta.context_length : 32768;
+    return { id, name: meta?.name ?? id, short: meta?.name ?? id, maker: cloudCfg.provider, released: '', context: String(size), blurb: `${cloudCfg.provider} cloud model`, aa_index: null, available_in: cloudCfg.provider, fits: true, best: false, fastest: false, runs: true, tools: meta?.tools ?? false, vision: meta?.vision ?? false, context_max: size, context_max_model: size };
+  };
+  const cloudModelRecs = (): ModelRec[] => cloudModels.map((x) => cloudModelRec(x.id)).filter((x): x is ModelRec => !!x);
+  const isHere = (id: string): boolean => downloaded.has(id) || variantsOf(id).some((v) => v.status === 'done') || !!cloudModelRec(id);
 
   const pickedModel = () => {
     const own = ctx.plan.models.find((m) => m.id === ctx.modelId);
@@ -407,16 +414,17 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   const videoModel = (): ModelRec | null => (canVideo(pickedModel()) ? pickedModel() : ctx.plan.models.find((m) => canVideo(m) && isHere(m.id)) ?? ctx.plan.models.find(canVideo) ?? null);
   const model = () => {
     const b = botHere();
-    return (b && !isVideoChat() ? botModel(b) : null) ?? (isVideoChat() ? videoModel() ?? pickedModel() : pickedModel());
+    return (b && !isVideoChat() ? botModel(b) : null) ?? (cloudCfg.provider !== 'local' ? cloudModelRec() : null) ?? (isVideoChat() ? videoModel() ?? pickedModel() : pickedModel());
   };
   const short = (m: ModelRec | null) => m?.short ?? m?.name ?? 'the model';
-  const haveModel = () => !!model() && isHere(model()!.id);
-  const ctxSteps = () => CTX_STEPS.filter((s) => s <= (model()?.context_max_model ?? 32768));
+  const haveModel = () => !!model() && (cloudCfg.provider !== 'local' || isHere(model()!.id));
+  const ctxSteps = () => [...new Set([...CTX_STEPS.filter((s) => s <= (model()?.context_max_model ?? 32768)), ctxMax()])].sort((a, b) => a - b);
   const ctxMax = () => model()?.context_max ?? 32768;
   const VIDEO_MIN_CTX = 32768;
   const contextLen = () => {
-    const c = Math.min(botHere()?.context ?? store.load<number>('context', 32768), ctxMax());
-    return isVideoChat() ? Math.max(c, Math.min(VIDEO_MIN_CTX, ctxMax())) : c;
+    const cloud = cloudCfg.provider !== 'local';
+    const c = cloud ? (botHere()?.context ?? ctxMax()) : Math.min(botHere()?.context ?? store.load<number>('context', 32768), ctxMax());
+    return isVideoChat() ? Math.max(c, Math.min(VIDEO_MIN_CTX, ctxMax())) : Math.min(c, ctxMax());
   };
   if (!store.load<boolean>('videoDefaults2', false)) {
     store.save('videoLength', '5');
@@ -525,7 +533,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   };
   const makerOf = (id: string): string => variantsOf(id).find((v) => v.info?.maker)?.info?.maker ?? faceName(id);
   function modelList(close: () => void, loadNow: boolean): HTMLElement[] {
-    const ready = ctx.plan.models.filter((m) => m.runs !== false && isHere(m.id) && (loadNow || !isVideoChat() || canVideo(m)));
+    const ready = [...ctx.plan.models.filter((m) => m.runs !== false && isHere(m.id) && (loadNow || !isVideoChat() || canVideo(m))), ...(!isVideoChat() ? cloudModelRecs() : [])];
     if (!ready.length) return [h('div', { class: 'ctl-empty' }, !loadNow && isVideoChat() ? 'No Qwen model downloaded yet' : 'No models downloaded yet')];
     return ready.flatMap((m) => {
       const vs = variantsOf(m.id).filter((v) => v.status === 'done');
@@ -539,10 +547,11 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
           onclick: () => {
             close();
             if (v) store.save(`variant.${m.id}`, v.variant);
-            const reload = !!v && isOn(m.id) && !isLoaded && !answering();
+            const isCloud = !!cloudModelRec(m.id);
+            const reload = !isCloud && !!v && isOn(m.id) && !isLoaded && !answering();
             selectModel(m.id);
-            if (reload) loadModel(m.id);
-            else if (loadNow && !loading && !answering()) loadModel(m.id);
+            if (!isCloud && reload) loadModel(m.id);
+            else if (!isCloud && loadNow && !loading && !answering()) loadModel(m.id);
           },
         }, makerMark(makerOf(m.id), 22), h('span', { class: 'ctl-item-text' }, h('span', { class: 'ctl-item-name' }, m.name, m.vision ? h('span', { class: 'name-eye', 'data-tip': 'Understands pictures', 'aria-label': 'Understands pictures' }, icon('eye', 14)) : null), h('span', { class: 'ctl-item-sub' }, [bitsOf(v?.variant) ? `${bitsOf(v?.variant)}-bit` : v?.label, m.moe === undefined ? null : m.moe ? 'MoE' : 'Dense', isLoaded ? 'Loaded' : null, inTurbo(m.id) && turboOf(m.id) ? 'Turbo' : null].filter(Boolean).join(' · '))));
       });
@@ -660,6 +669,16 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   }
 
   function selectModel(id: string) {
+    if (cloudModelRec(id)) {
+      void window.lmx.providerSettings({ model: id }).then((saved) => {
+        if (saved && !saved.error) { cloudCfg = saved; renderAll(); }
+        else toast(saved?.error ?? 'Could not select cloud model.');
+      });
+      const botCloud = botHere();
+      if (botCloud) { botCloud.model = id; saveJobs(); if (current) current.model = id; }
+      renderControls();
+      return;
+    }
     const bot = botHere();
     if (bot) {
       bot.model = id;
@@ -3275,11 +3294,10 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
       return;
     }
     const cloudMode = cloudCfg.provider !== 'local';
-    const m = cloudMode
-      ? ({ id: cloudCfg.model, name: cloudCfg.model || 'Cloud model', tools: false, context_max: 32768, maker: cloudCfg.provider, released: '', context: '32768', blurb: '', aa_index: null, available_in: 'cloud', fits: true, best: false, fastest: false } as ModelRec)
-      : modelFor(opts, chat);
-    if (!m || (cloudMode ? (!cloudCfg.model || chat.video || !!chat.jobId || (opts.tools ?? chat.tools ?? toolsOn) || (chat.pc ?? pcOn) || chat.messages.some((x) => !!x.files?.length)) : !isHere(m.id))) {
-      if (cloudMode) toast(!cloudCfg.model ? 'Choose a cloud model in Settings → AI provider first.' : 'Cloud generation currently supports regular text chats. Turn off Tools and PC Maxxer, and use a normal chat.');
+    const requestedCloudId = opts.model ?? (chat.jobId ? jobs.find((b) => b.id === chat.jobId)?.model : undefined) ?? chat.model ?? cloudCfg.model;
+    const m = cloudMode ? cloudModelRec(requestedCloudId) : modelFor(opts, chat);
+    if (!m || (cloudMode ? (!m.id || chat.video || (!chat.jobId && (opts.tools ?? chat.tools ?? toolsOn)) || (chat.pc ?? pcOn) || chat.messages.some((x) => !!x.files?.length)) : !isHere(m.id))) {
+      if (cloudMode) toast(!cloudCfg.model ? 'Choose a cloud model in Settings → AI provider first.' : 'Cloud chats and text-only bots are supported. Turn off Tools and PC Maxxer for ordinary chats; file attachments are not supported yet.');
       else if (botRun?.chat === chat) jobFinished(chat, { role: 'assistant', text: 'The model is not on this ' + PC + ' any more.' }, 'error');
       return;
     }
@@ -3340,7 +3358,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
         void (async () => {
           try {
             const plain = messages.map((x) => ({ role: x.role, content: typeof x.content === 'string' ? x.content : JSON.stringify(x.content) }));
-            const result = await window.lmx.providerChat({ messages: plain });
+            const result = await window.lmx.providerChat({ model: m.id, messages: plain });
             if (!active || active.id !== id) return;
             if (result?.error || !result?.content) throw new Error(result?.error ?? 'The cloud model returned an empty response.');
             reply.text = result.content;
@@ -3830,7 +3848,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     stop: (id) => stopWork(id),
     openChat: (b) => openBot(b),
     pickFolder: () => window.lmx.chooseWorkspace(),
-    models: () => ctx.plan.models.filter((m) => m.runs !== false && isHere(m.id)),
+    models: () => [...ctx.plan.models.filter((m) => m.runs !== false && isHere(m.id)), ...cloudModelRecs()],
     modelFor: (b) => botModel(b),
     makerOf: (id) => makerOf(id),
     contexts: (m) => CTX_STEPS.filter((s) => s >= 8192 && s <= (m?.context_max ?? 32768)),
@@ -3906,6 +3924,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   }, 1500);
 
   function jobModel(kind: string): ModelRec | null {
+    if (cloudCfg.provider !== 'local' && kind !== 'video') return cloudModelRec();
     const usable = (x: ModelRec | null | undefined): x is ModelRec => !!x && x.runs !== false && x.tools !== false && isHere(x.id) && (kind !== 'video' || canVideo(x));
     const cur = pickedModel();
     if (usable(cur)) return cur;
@@ -3913,7 +3932,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     return all.find((x) => /qwen/i.test(x.id)) ?? all[0] ?? null;
   }
   function botModel(b: Bot): ModelRec | null {
-    const own = b.model ? ctx.plan.models.find((x) => x.id === b.model && isHere(x.id)) : null;
+    const own = b.model ? (ctx.plan.models.find((x) => x.id === b.model && isHere(x.id)) ?? cloudModelRec(b.model)) : null;
     return own ?? jobModel(b.kind ?? 'agent');
   }
 
