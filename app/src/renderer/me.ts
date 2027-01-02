@@ -53,7 +53,20 @@ export function createMe(open: (page: 'app' | 'models') => void) {
   const item = (ic: string, title: string, go: () => void) => h('button', { class: 'kind-item', type: 'button', role: 'menuitem', onclick: () => { shut(); go(); } }, icon(ic, 17), h('b', null, title));
   const settings = item('gear', 'Settings', () => open('app'));
   const models = item('brain', 'Models', () => open('models'));
-  const menu = h('div', { class: 'kind-menu me-menu hidden', role: 'menu' }, item('gauge', 'Usage limits', playLaunch), h('span', { class: 'me-line' }), settings, models);
+  const usage = item('gauge', 'Usage limits', playLaunch);
+  const separator = h('span', { class: 'me-line' });
+  const showUsage = (provider: string) => {
+    const visible = provider === 'local';
+    usage.hidden = !visible;
+    separator.hidden = !visible;
+  };
+  showUsage('loading');
+  void window.lmx.providerSettings().then((cfg) => showUsage(cfg?.provider ?? 'local'));
+  window.addEventListener('lmx:provider-changed', (event) => {
+    const provider = (event as CustomEvent<string>).detail;
+    showUsage(typeof provider === 'string' ? provider : 'local');
+  });
+  const menu = h('div', { class: 'kind-menu me-menu hidden', role: 'menu' }, usage, separator, settings, models);
   const btn = h('button', { class: 'me-btn', type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-label': 'Settings and models', onclick: () => (menu.classList.contains('hidden') ? drop() : shut()) }, meFace(24), label, icon('chevron', 14));
   const el = h('div', { class: 'me' }, menu, btn);
   const away = (e: Event) => {
