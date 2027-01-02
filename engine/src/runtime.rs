@@ -3220,11 +3220,11 @@ pub fn run_external_tool(
     mut cfg: tools::AgentCfg,
     cancel: Arc<AtomicBool>,
     rx: std::sync::mpsc::Receiver<AgentMsg>,
-) {
+) -> tools::ToolOut {
     cfg.stop = Some(Arc::clone(&cancel));
     let _pc_guard = if cfg.pc { Some(PcGuard::start(&cancel)) } else { None };
     let mut always = std::collections::HashSet::new();
-    let _ = run_tool(id, cid, cfg.room, call, &cfg, &mut always, &rx, &cancel, "");
+    run_tool(id, cid, cfg.room, call, &cfg, &mut always, &rx, &cancel, "")
 }
 
 struct PcGuard(Arc<AtomicBool>, u64);
