@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('lmx', {
   providerModels: (provider: 'openrouter' | 'nvidia' | 'custom'): Promise<unknown> => ipcRenderer.invoke('lmx:providerModels', provider),
   providerTest: (provider: 'openrouter' | 'nvidia' | 'custom'): Promise<unknown> => ipcRenderer.invoke('lmx:providerTest', provider),
   providerChat: (request: unknown): Promise<unknown> => ipcRenderer.invoke('lmx:providerChat', request),
+  externalTool: (request: unknown): Promise<unknown> => ipcRenderer.invoke('lmx:externalTool', request),
   downloads: (): Promise<unknown> => ipcRenderer.invoke('lmx:downloads'),
   download: (action: string, model: string, variant: string): Promise<boolean> => ipcRenderer.invoke('lmx:download', { action, model, variant }),
   chooseModelsDir: (): Promise<unknown> => ipcRenderer.invoke('lmx:chooseModelsDir'),
