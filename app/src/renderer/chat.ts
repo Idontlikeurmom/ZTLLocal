@@ -2985,9 +2985,9 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   }
 
   async function startVoicePc() {
+    if (cloudCfg.provider !== 'local') { toast('PC Maxxer Voice currently requires a local Qwen 4 model. Cloud computer-control support is not implemented yet.'); return; }
     if (!(await pcAllowed(true))) return;
     const q = pcModel();
-    if (cloudCfg.provider !== 'local') { toast('PC Maxxer Voice currently requires a local Qwen 4 model. Cloud computer-control support is not implemented yet.'); return; }
     if (!q || !hasQwen4()) {
       toast('PC Maxxer (Voice) needs Qwen 4. Download it in Settings → Models first.');
       return;
@@ -3037,7 +3037,6 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
       if (cloudCfg.provider !== 'local') { toast('PC Maxxer computer control currently requires a local Qwen 4 model. Cloud computer-control support is not implemented yet.'); return; }
       const q = pcModel();
       if (!(await pcAllowed(false))) return;
-      if (cloudCfg.provider !== 'local') { toast('PC Maxxer computer control currently requires a local Qwen 4 model. Cloud computer-control support is not implemented yet.'); return; }
       if (!q || !hasQwen4()) {
         toast('PC Maxxer needs Qwen 4. Download it in Settings → Models first.');
         return;
