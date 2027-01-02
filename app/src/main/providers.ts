@@ -102,10 +102,10 @@ export async function testProvider(p: unknown): Promise<{ ok: true; models: numb
 export async function cloudChat(input: unknown): Promise<{ content: string; model: string; prompt_tokens?: number; completion_tokens?: number }> {
   const v = read();
   if (v.provider === 'local') throw new Error('The local engine is selected.');
+  if (!input || typeof input !== 'object') throw new Error('Invalid chat request.');
   const requestedModel = (input as { model?: unknown }).model;
   const model = typeof requestedModel === 'string' && requestedModel.trim() ? requestedModel.trim().slice(0, 200) : v.model;
   if (!model) throw new Error('Enter or select a model ID first.');
-  if (!input || typeof input !== 'object') throw new Error('Invalid chat request.');
   const messages = (input as { messages?: unknown }).messages;
   if (!Array.isArray(messages) || messages.length > 200) throw new Error('Invalid message history.');
   const response = await fetch(`${endpoint(v.provider, v)}/chat/completions`, {
