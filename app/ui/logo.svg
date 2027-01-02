@@ -1,3 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="256" height="256">
-  <image href="app-icon.png" x="0" y="0" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#FFFFFF"/>
+  <path d="M10 17H29V22L17 41H29V47H9V42L21 23H10Z" fill="#050505"/>
+  <path d="M32 17H54V23H46V47H40V23H32Z" fill="#050505"/>
 </svg>
