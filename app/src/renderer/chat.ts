@@ -255,10 +255,14 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   let agentCfg: AgentSettings | null = null;
   type CloudProvider = 'local' | 'openrouter' | 'nvidia' | 'custom';
   let cloudCfg: { provider: CloudProvider; model: string; openrouterConfigured: boolean; nvidiaConfigured: boolean; customConfigured: boolean; customName: string; customBaseUrl: string } = { provider: 'local', model: '', openrouterConfigured: false, nvidiaConfigured: false, customConfigured: false, customName: '', customBaseUrl: '' };
+  const applyCloudCfg = (cfg: typeof cloudCfg) => {
+    cloudCfg = cfg;
+    window.dispatchEvent(new CustomEvent('lmx:provider-changed', { detail: cfg.provider }));
+  };
   let cloudModels: { id: string; name: string; context_length: number | null; max_completion_tokens: number | null; tools: boolean | null; vision: boolean | null }[] = [];
   let cloudNote = '';
   let cloudBusy = false;
-  void window.lmx.providerSettings().then(async (v) => { if (v && !v.error) { cloudCfg = v; if (v.provider !== 'local' && (v.openrouterConfigured || v.nvidiaConfigured || v.customConfigured || !!v.customBaseUrl)) { const r = await window.lmx.providerModels(v.provider); if (r?.models) cloudModels = r.models; } renderModels(); renderControls(); } });
+  void window.lmx.providerSettings().then(async (v) => { if (v && !v.error) { applyCloudCfg(v); if (v.provider !== 'local' && (v.openrouterConfigured || v.nvidiaConfigured || v.customConfigured || !!v.customBaseUrl)) { const r = await window.lmx.providerModels(v.provider); if (r?.models) cloudModels = r.models; } renderModels(); renderControls(); } });
   const browsers = new Map<string, BrowserInfo>();
   let browserFor = '';
   function syncBrowser() {
@@ -675,7 +679,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   function selectModel(id: string) {
     if (cloudModelRec(id)) {
       void window.lmx.providerSettings({ model: id }).then((saved) => {
-        if (saved && !saved.error) { cloudCfg = saved; renderAll(); }
+        if (saved && !saved.error) { applyCloudCfg(saved); renderAll(); }
         else toast(saved?.error ?? 'Could not select cloud model.');
       });
       const botCloud = botHere();
@@ -686,7 +690,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     const bot = botHere();
     if (!bot && cloudCfg.provider !== 'local') {
       void window.lmx.providerSettings({ provider: 'local', model: '' }).then((saved) => {
-        if (saved && !saved.error) { cloudCfg = saved; ctx.modelId = id; store.save('model', id); renderAll(); }
+        if (saved && !saved.error) { applyCloudCfg(saved); ctx.modelId = id; store.save('model', id); renderAll(); }
         else toast(saved?.error ?? 'Could not switch to a local model.');
       });
       return;
@@ -2395,7 +2399,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
       ], cloudCfg.provider, async (v) => {
         const saved = await window.lmx.providerSettings({ provider: v as CloudProvider, model: '' });
         if (saved && !saved.error) {
-          cloudCfg = saved; cloudModels = []; cloudNote = '';
+          applyCloudCfg(saved); cloudModels = []; cloudNote = '';
           if (v !== 'local' && ((v === 'openrouter' && saved.openrouterConfigured) || (v === 'nvidia' && saved.nvidiaConfigured) || (v === 'custom' && (saved.customConfigured || !!saved.customBaseUrl)))) {
             const result = await window.lmx.providerModels(v as Exclude<CloudProvider, 'local'>);
             if (result?.models) cloudModels = result.models;
@@ -2406,7 +2410,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
       }, { cls: 'sel-plain', width: 260 });
       const modelSelect = select(cloudModels.map((m) => ({ value: m.id, label: m.name })), cloudCfg.model, async (v) => {
         const saved = await window.lmx.providerSettings({ model: v });
-        if (saved && !saved.error) { cloudCfg = saved; renderAll(); }
+        if (saved && !saved.error) { applyCloudCfg(saved); renderAll(); }
       }, { cls: 'sel-plain', width: 320 });
       modelSelect.setAttribute('aria-label', 'Cloud model');
       const key = h('input', { class: 'ctl-find-input', type: 'password', placeholder: cloudCfg.provider === 'openrouter' ? (cloudCfg.openrouterConfigured ? 'OpenRouter API key saved · enter to replace' : 'OpenRouter API key') : cloudCfg.provider === 'nvidia' ? (cloudCfg.nvidiaConfigured ? 'NVIDIA API key saved · enter to replace' : 'NVIDIA API key') : (cloudCfg.customConfigured ? 'Custom API key saved · enter to replace' : 'API key (optional for local endpoints)'), autocomplete: 'off', spellcheck: 'false' }) as HTMLInputElement;
@@ -2414,17 +2418,17 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
       const customName = h('input', { class: 'ctl-find-input', value: cloudCfg.customName || 'Custom provider', placeholder: 'Provider name (e.g. Ollama)', autocomplete: 'off' }) as HTMLInputElement;
       const customUrl = h('input', { class: 'ctl-find-input', value: cloudCfg.customBaseUrl || 'http://localhost:11434/v1', placeholder: 'Base URL, e.g. http://localhost:11434/v1', autocomplete: 'off' }) as HTMLInputElement;
       customName.style.width = customUrl.style.width = '100%';
-      const saveCustom = h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => { const saved = await window.lmx.providerSettings({ customName: customName.value, customBaseUrl: customUrl.value }); if (saved && !saved.error) { cloudCfg = saved; const result = await window.lmx.providerModels('custom'); if (result?.models) { cloudModels = result.models; cloudNote = `${cloudModels.length} models available.`; } else cloudNote = result?.error ?? 'Custom endpoint saved.'; renderModels(); renderControls(); } else toast(saved?.error ?? 'Could not save custom endpoint.'); } }, 'Save endpoint');
+      const saveCustom = h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => { const saved = await window.lmx.providerSettings({ customName: customName.value, customBaseUrl: customUrl.value }); if (saved && !saved.error) { applyCloudCfg(saved); const result = await window.lmx.providerModels('custom'); if (result?.models) { cloudModels = result.models; cloudNote = `${cloudModels.length} models available.`; } else cloudNote = result?.error ?? 'Custom endpoint saved.'; renderModels(); renderControls(); } else toast(saved?.error ?? 'Could not save custom endpoint.'); } }, 'Save endpoint');
       const manualModel = h('input', { class: 'ctl-find-input', value: cloudCfg.model, placeholder: 'Model ID (e.g. llama3.1:8b)', autocomplete: 'off' }) as HTMLInputElement;
       manualModel.style.width = '100%';
-      const saveModel = h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => { const saved = await window.lmx.providerSettings({ model: manualModel.value }); if (saved && !saved.error) { cloudCfg = saved; cloudNote = 'Model ID saved.'; renderModels(); renderControls(); } else toast(saved?.error ?? 'Could not save model.'); } }, 'Save model ID');
+      const saveModel = h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => { const saved = await window.lmx.providerSettings({ model: manualModel.value }); if (saved && !saved.error) { applyCloudCfg(saved); cloudNote = 'Model ID saved.'; renderModels(); renderControls(); } else toast(saved?.error ?? 'Could not save model.'); } }, 'Save model ID');
       const saveKey = h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: async () => {
         if (cloudCfg.provider === 'local') { toast('Choose a cloud provider first.'); return; }
         if (!key.value.trim()) { toast('Enter an API key first.'); return; }
         const patch = cloudCfg.provider === 'openrouter' ? { openrouterKey: key.value.trim() } : cloudCfg.provider === 'nvidia' ? { nvidiaKey: key.value.trim() } : { customKey: key.value.trim() };
         const saved = await window.lmx.providerSettings(patch);
         if (saved && !saved.error) {
-          cloudCfg = saved; key.value = '';
+          applyCloudCfg(saved); key.value = '';
           const result = await window.lmx.providerModels(cloudCfg.provider);
           if (result?.models) { cloudModels = result.models; cloudNote = `API key saved · ${cloudModels.length} models available.`; }
           else cloudNote = result?.error ?? 'API key saved securely on this device.';
