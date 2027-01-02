@@ -164,7 +164,7 @@ export interface LmxBridge {
   openMediaDir(kind: 'videos' | 'images'): Promise<boolean>;
   pcPermission(): Promise<{ platform: string; accessibility: boolean; microphone: string; wayland: boolean } | null>;
   pcPermissionAsk(kind: 'accessibility' | 'microphone' | 'input'): Promise<boolean>;
-  pcVoice(cfg: { whisper: string; lang: string; mic: string; gen: { model: string; variant?: string; context: number; turbo?: boolean; think_limit?: number } }): Promise<boolean>;
+  pcVoice(cfg: { whisper: string; lang: string; mic: string; cloud?: boolean; workspace?: string; chat?: string; gen: { model: string; variant?: string; context: number; turbo?: boolean; think_limit?: number } }): Promise<boolean>;
   videoPrefs(p: { fmt?: string; len?: string; sound?: string; voice?: string }): Promise<boolean>;
   imagesDir(): Promise<string | null>;
   copyImage(p: string): Promise<boolean>;
