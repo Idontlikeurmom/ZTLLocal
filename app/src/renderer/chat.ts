@@ -258,7 +258,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   let cloudModels: { id: string; name: string; context_length: number | null; max_completion_tokens: number | null; tools: boolean | null; vision: boolean | null }[] = [];
   let cloudNote = '';
   let cloudBusy = false;
-  void window.lmx.providerSettings().then(async (v) => { if (v && !v.error) { cloudCfg = v; if (v.provider !== 'local' && (v.openrouterConfigured || v.nvidiaConfigured || v.customConfigured)) { const r = await window.lmx.providerModels(v.provider); if (r?.models) cloudModels = r.models; } renderModels(); renderControls(); } });
+  void window.lmx.providerSettings().then(async (v) => { if (v && !v.error) { cloudCfg = v; if (v.provider !== 'local' && (v.openrouterConfigured || v.nvidiaConfigured || v.customConfigured || !!v.customBaseUrl)) { const r = await window.lmx.providerModels(v.provider); if (r?.models) cloudModels = r.models; } renderModels(); renderControls(); } });
   const browsers = new Map<string, BrowserInfo>();
   let browserFor = '';
   function syncBrowser() {
@@ -534,12 +534,13 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     const t = e.target as HTMLElement;
     if (!pickerMenu.contains(t) && !t.closest?.('.ctl-model')) closePicker();
   };
-  const makerOf = (id: string): string => variantsOf(id).find((v) => v.info?.maker)?.info?.maker ?? faceName(id);
+  const makerOf = (id: string): string => cloudModelRec(id)?.maker ?? variantsOf(id).find((v) => v.info?.maker)?.info?.maker ?? faceName(id);
   function modelList(close: () => void, loadNow: boolean): HTMLElement[] {
     const ready = [...ctx.plan.models.filter((m) => m.runs !== false && isHere(m.id) && (loadNow || !isVideoChat() || canVideo(m))), ...(!isVideoChat() ? cloudModelRecs() : [])];
     if (!ready.length) return [h('div', { class: 'ctl-empty' }, !loadNow && isVideoChat() ? 'No Qwen model downloaded yet' : 'No models downloaded yet')];
     return ready.flatMap((m) => {
-      const vs = variantsOf(m.id).filter((v) => v.status === 'done');
+      const isCloudModel = !!cloudModelRec(m.id);
+      const vs = isCloudModel ? [] : variantsOf(m.id).filter((v) => v.status === 'done');
       return (vs.length ? vs : [null]).map((v) => {
         const sel = m.id === model()?.id && (!v || variantOf(m.id) === v.variant);
         const isLoaded = isOn(m.id, v?.variant);
@@ -3877,7 +3878,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     models: () => [...ctx.plan.models.filter((m) => m.runs !== false && isHere(m.id)), ...cloudModelRecs()],
     modelFor: (b) => botModel(b),
     makerOf: (id) => makerOf(id),
-    contexts: (m) => CTX_STEPS.filter((s) => s >= 8192 && s <= (m?.context_max ?? 32768)),
+    contexts: (m) => [...new Set([...CTX_STEPS.filter((s) => s >= 8192 && s <= (m?.context_max ?? 32768)), m?.context_max ?? 32768])].sort((a, b) => a - b),
     saveSkill: async (id, text) => {
       const r = await window.lmx.skillSave(id, text);
       if (r?.error) toast(r.error);
