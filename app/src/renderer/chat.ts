@@ -424,7 +424,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
   const VIDEO_MIN_CTX = 32768;
   const contextLen = () => {
     const cloud = cloudCfg.provider !== 'local';
-    const c = cloud ? (botHere()?.context ?? ctxMax()) : Math.min(botHere()?.context ?? store.load<number>('context', 32768), ctxMax());
+    const c = cloud ? (botHere()?.context ?? store.load<number>('cloudContext', ctxMax())) : Math.min(botHere()?.context ?? store.load<number>('context', 32768), ctxMax());
     return isVideoChat() ? Math.max(c, Math.min(VIDEO_MIN_CTX, ctxMax())) : Math.min(c, ctxMax());
   };
   if (!store.load<boolean>('videoDefaults2', false)) {
@@ -681,6 +681,15 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
       return;
     }
     const bot = botHere();
+    if (!bot && cloudCfg.provider !== 'local') {
+    if (cloudCfg.provider !== 'local') {
+      void window.lmx.providerSettings({ provider: 'local', model: '' }).then((saved) => {
+        if (saved && !saved.error) { cloudCfg = saved; ctx.modelId = id; store.save('model', id); renderAll(); }
+        else toast(saved?.error ?? 'Could not switch to a local model.');
+      });
+      return;
+    }
+    }
     if (bot) {
       bot.model = id;
       saveJobs();
@@ -722,6 +731,11 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
           bot.context = n;
           if (current) current.ctx = n;
           saveJobs();
+          renderMeter();
+          return;
+        }
+        if (cloudCfg.provider !== 'local') {
+          store.save('cloudContext', n);
           renderMeter();
           return;
         }
