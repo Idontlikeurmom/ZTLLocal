@@ -93,11 +93,13 @@ pcOverlay.setCloudHandlers(cloudChat, async (request: unknown) => {
   if (!request || typeof request !== 'object') return { error: 'Invalid PC tool request.' };
   const x = request as Record<string, unknown>;
   if (typeof x.id !== 'string' || typeof x.call !== 'string' || typeof x.name !== 'string' || !Array.isArray(x.args) || !['computer', 'ask'].includes(x.name)) return { error: 'Invalid PC tool request.' };
-  if (typeof x.workspace !== 'string' || !path.isAbsolute(x.workspace) || !fsSync.existsSync(x.workspace)) return { error: 'Choose a valid agent workspace first.' };
+  const workspace = typeof x.workspace === 'string' && path.isAbsolute(x.workspace) && fsSync.existsSync(x.workspace)
+    ? x.workspace : path.join(app.getPath('documents'), 'ZTLLocal');
+  fsSync.mkdirSync(workspace, { recursive: true });
   try {
     const result = await engineRequest({
       type: 'external_tool', id: x.id, call: x.call, name: x.name, args: x.args.slice(0, 32),
-      workspace: x.workspace, chat: typeof x.chat === 'string' ? x.chat : '', session: typeof x.session === 'string' ? x.session : '', pc: true,
+      workspace, chat: typeof x.chat === 'string' ? x.chat : '', session: typeof x.session === 'string' ? x.session : '', pc: true,
     }, ['external_tool_done'], 300_000);
     return result;
   } catch (error) {
@@ -806,13 +808,15 @@ ipcMain.handle('lmx:videoPrefs', (e, p: unknown) => {
       const pc = x.pc === true;
       const allowed = pc ? ['computer', 'ask'] : ['read', 'write', 'edit', 'find', 'shell', 'browser', 'ask'];
       if (!allowed.includes(x.name)) return { error: 'This tool is not available to cloud agents.' };
-      if (typeof x.workspace !== 'string' || !path.isAbsolute(x.workspace) || !fsSync.existsSync(x.workspace)) return { error: 'Choose a valid agent workspace first.' };
+      const workspace = typeof x.workspace === 'string' && path.isAbsolute(x.workspace) && fsSync.existsSync(x.workspace)
+        ? x.workspace : path.join(app.getPath('documents'), 'ZTLLocal');
+      fsSync.mkdirSync(workspace, { recursive: true });
       const id = x.id.slice(0, 100);
       owners.set(id, typeof x.chat === 'string' ? x.chat.slice(0, 64) : '');
       try {
         const result = await engineRequest({
           type: 'external_tool', id, call: x.call.slice(0, 120), name: x.name,
-          args: x.args.slice(0, 32), workspace: x.workspace, chat: typeof x.chat === 'string' ? x.chat.slice(0, 64) : '',
+          args: x.args.slice(0, 32), workspace, chat: typeof x.chat === 'string' ? x.chat.slice(0, 64) : '',
           session: typeof x.session === 'string' ? x.session.slice(0, 80) : '', pc,
         }, ['external_tool_done'], 300_000);
         return result;
