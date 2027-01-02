@@ -525,8 +525,8 @@ export class PcOverlay {
     }
     if (answering && this.id && call) {
       if (approval) {
-        const yes = /^(yes|yeah|yep|allow|approve|go ahead|do it)$/i.test(text.trim());
-        const no = /^(no|nope|deny|decline|don't|do not)$/i.test(text.trim());
+        const yes = /\\b(yes|yeah|yep|allow|approve|go ahead)\\b/i.test(text.trim());
+        const no = /\\b(no|nope|deny|decline)\\b/i.test(text.trim());
         if (!yes && !no) {
           this.say('Please say yes or no.', 'ask');
           this.update({ phase: 'approval' });
@@ -640,7 +640,10 @@ export class PcOverlay {
       else this.showHost();
     } else if (t === 'tool_ask') {
       this.update({ phase: 'approval', call: String(m.call ?? ''), listenAt: Date.now() });
-      if (this.voiceRun) this.say('This action needs approval. Say yes or no.', 'ask');
+      if (this.voiceRun) {
+        const preview = plain(String(m.preview ?? m.label ?? 'this action')).slice(0, 140);
+        this.say(`Allow: ${preview}. Say yes or no.`, 'ask');
+      }
       else this.showHost();
     } else if (t === 'tool_result') {
       const detail = String(m.detail ?? '').split('\n')[0];
