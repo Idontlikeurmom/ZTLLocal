@@ -73,7 +73,7 @@ function apiKey(p: Exclude<CloudProvider, 'local'>): string {
   if (!key && p !== 'custom') throw new Error(`Add your ${p === 'openrouter' ? 'OpenRouter' : 'NVIDIA'} API key in provider settings first.`);
   return key ?? '';
 }
-export async function listProviderModels(p: unknown): Promise<Array<{ id: string; name: string }>> {
+export interface ProviderModel { id: string; name: string; context_length: number | null; max_completion_tokens: number | null; tools: boolean | null; vision: boolean | null }\nexport async function listProviderModels(p: unknown): Promise<ProviderModel[]> {
   if (p !== 'openrouter' && p !== 'nvidia' && p !== 'custom') throw new Error('Choose a cloud provider first.');
   const v = read(), key = apiKey(p), response = await fetch(`${endpoint(p, v)}/models`, { headers: key ? { Authorization: `Bearer ${key}` } : {}, signal: AbortSignal.timeout(20000) });
   if (!response.ok) throw new Error(`Model listing failed (${response.status}). You can enter the model ID manually if this API does not expose /models.`);
