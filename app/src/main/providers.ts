@@ -92,7 +92,7 @@ export async function testProvider(p: unknown): Promise<{ ok: true; models: numb
     return { ok: true, models: 0 };
   }
 }
-export async function cloudChat(input: unknown): Promise<{ content: string; model: string }> {
+export async function cloudChat(input: unknown): Promise<{ content: string; model: string; prompt_tokens?: number; completion_tokens?: number }> {
   const v = read();
   if (v.provider === 'local') throw new Error('The local engine is selected.');
   const requestedModel = (input as { model?: unknown }).model;\n  const model = typeof requestedModel === 'string' && requestedModel.trim() ? requestedModel.trim().slice(0, 200) : v.model;\n  if (!model) throw new Error('Enter or select a model ID first.');
@@ -110,8 +110,8 @@ export async function cloudChat(input: unknown): Promise<{ content: string; mode
     const detail = (await response.text()).slice(0, 1200);
     throw new Error(`${v.provider} request failed (${response.status}): ${detail}`);
   }
-  const body = await response.json() as { choices?: Array<{ message?: { content?: unknown } }>; model?: string };
+  const body = await response.json() as { choices?: Array<{ message?: { content?: unknown } }>; model?: string; usage?: { prompt_tokens?: number; completion_tokens?: number } };
   const content = body.choices?.[0]?.message?.content;
   if (typeof content !== 'string') throw new Error('The selected model returned no text response.');
-  return { content, model: body.model || model };
+  return { content, model: body.model || model, prompt_tokens: body.usage?.prompt_tokens, completion_tokens: body.usage?.completion_tokens };
 }
