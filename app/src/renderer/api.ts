@@ -107,7 +107,8 @@ export interface LmxBridge {
   providerSettings(patch?: { provider?: 'local' | 'openrouter' | 'nvidia' | 'custom'; model?: string; openrouterKey?: string; nvidiaKey?: string; customKey?: string; customName?: string; customBaseUrl?: string }): Promise<{ provider: 'local' | 'openrouter' | 'nvidia' | 'custom'; model: string; openrouterConfigured: boolean; nvidiaConfigured: boolean; customConfigured: boolean; customName: string; customBaseUrl: string; error?: string } | null>;
   providerModels(provider: 'openrouter' | 'nvidia' | 'custom'): Promise<{ models?: { id: string; name: string; context_length: number | null; max_completion_tokens: number | null; tools: boolean | null; vision: boolean | null }[]; error?: string } | null>;
   providerTest(provider: 'openrouter' | 'nvidia' | 'custom'): Promise<{ ok?: boolean; models?: number; error?: string } | null>;
-  providerChat(request: { model?: string; messages: { role: string; content: string }[] }): Promise<{ content?: string; model?: string; prompt_tokens?: number; completion_tokens?: number; error?: string } | null>;
+  providerChat(request: { model?: string; messages: any[]; tools?: any[]; tool_choice?: 'auto' | 'none'; parallel_tool_calls?: boolean }): Promise<{ content?: string; model?: string; tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[]; finish_reason?: string; prompt_tokens?: number; completion_tokens?: number; error?: string } | null>;
+  externalTool(request: { id: string; call: string; name: string; args: { key: string; value: string }[]; workspace: string; chat: string; pc?: boolean; session?: string }): Promise<{ type?: string; model?: string; detail?: string; error?: string; ok?: boolean } | null>;
 
   downloads(): Promise<{ dir: string; items: DlState[] } | null>;
   download(action: 'start' | 'pause' | 'remove', model: string, variant: string): Promise<boolean>;
