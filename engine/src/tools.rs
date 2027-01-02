@@ -665,7 +665,7 @@ fn opens_here(c: &ToolCall) -> Option<Option<PathBuf>> {
 }
 
 pub fn needs_approval(c: &ToolCall, cfg: &AgentCfg) -> bool {
-    if cfg.pc && c.name == "computer" {
+    if cfg.pc && !cfg.bypass && c.name == "computer" {
         return true;
     }
     if c.name == "browser" && arg(c, "action").map(|a| a.trim().eq_ignore_ascii_case("upload")).unwrap_or(false) {
