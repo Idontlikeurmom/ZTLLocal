@@ -3185,7 +3185,7 @@ fn run_tool(id: &str, cid: &str, room: usize, call: &tokenizer::ToolCall, cfg: &
         }
     } else {
         let mut args = call.args.clone();
-        if cfg.pc && call.name == "computer" {
+        if cfg.pc && !cfg.bypass && call.name == "computer" {
             if let Some((_, value)) = args.iter_mut().find(|(key, _)| key == "confirmed") {
                 *value = "true".to_string();
             } else {
