@@ -95,7 +95,7 @@ export async function testProvider(p: unknown): Promise<{ ok: true; models: numb
 export async function cloudChat(input: unknown): Promise<{ content: string; model: string }> {
   const v = read();
   if (v.provider === 'local') throw new Error('The local engine is selected.');
-  if (!v.model) throw new Error('Enter or select a model ID first.');
+  const requestedModel = (input as { model?: unknown }).model;\n  const model = typeof requestedModel === 'string' && requestedModel.trim() ? requestedModel.trim().slice(0, 200) : v.model;\n  if (!model) throw new Error('Enter or select a model ID first.');
   if (!input || typeof input !== 'object') throw new Error('Invalid chat request.');
   const messages = (input as { messages?: unknown }).messages;
   if (!Array.isArray(messages) || messages.length > 200) throw new Error('Invalid message history.');
@@ -103,7 +103,7 @@ export async function cloudChat(input: unknown): Promise<{ content: string; mode
     method: 'POST',
     headers: { ...(apiKey(v.provider) ? { Authorization: `Bearer ${apiKey(v.provider)}` } : {}), 'Content-Type': 'application/json',
       ...(v.provider === 'openrouter' ? { 'HTTP-Referer': 'https://github.com/Idontlikeurmom/ZTLLocal', 'X-Title': 'ZTLLocal' } : {}) },
-    body: JSON.stringify({ model: v.model, messages, stream: false }),
+    body: JSON.stringify({ model, messages, stream: false }),
     signal: AbortSignal.timeout(120000),
   });
   if (!response.ok) {
@@ -113,5 +113,5 @@ export async function cloudChat(input: unknown): Promise<{ content: string; mode
   const body = await response.json() as { choices?: Array<{ message?: { content?: unknown } }>; model?: string };
   const content = body.choices?.[0]?.message?.content;
   if (typeof content !== 'string') throw new Error('The selected model returned no text response.');
-  return { content, model: body.model || v.model };
+  return { content, model: body.model || model };
 }
