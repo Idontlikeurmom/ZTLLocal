@@ -1304,7 +1304,7 @@ ipcMain.handle('lmx:videoPrefs', (e, p: unknown) => {
       if (!fromOurUI(e.senderFrame?.url) || !cfg || typeof cfg !== 'object') return false;
       const c = cfg as { whisper?: unknown; lang?: unknown; mic?: unknown; cloud?: unknown; workspace?: unknown; chat?: unknown; gen?: { model?: unknown; variant?: unknown; context?: unknown; turbo?: unknown; think_limit?: unknown } };
       const g = c.gen ?? {};
-      if (typeof c.whisper !== 'string' || !/^[\w.-]{1,40}$/.test(c.whisper) || typeof g.model !== 'string' || !/^[\w.-]{1,80}$/.test(g.model)) return false;
+      if (typeof c.whisper !== 'string' || !/^[\w.-]{1,40}$/.test(c.whisper) || typeof g.model !== 'string' || !/^[\w./:-]{1,200}$/.test(g.model)) return false;
       return pcOverlay.startVoice({
         whisper: c.whisper,
         cloud: c.cloud === true,
