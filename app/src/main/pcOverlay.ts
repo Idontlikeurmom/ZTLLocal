@@ -704,7 +704,11 @@ export class PcOverlay {
         messages.push({ role: 'assistant', content: result.content || null, tool_calls: calls });
         for (let i = 0; i < calls.length; i++) {
           const call = calls[i];
-          if (!call?.id || call.type !== 'function' || !['computer', 'ask'].includes(call.function?.name)) continue;
+          if (!call?.id || call.type !== 'function' || typeof call.function?.name !== 'string') continue;
+          if (!['computer', 'ask'].includes(call.function.name)) {
+            messages.push({ role: 'tool', tool_call_id: call.id, content: 'This tool is not available in PC Maxxer.' });
+            continue;
+          }
           let parsed: Record<string, unknown>;
           try {
             parsed = JSON.parse(call.function.arguments || '{}');
