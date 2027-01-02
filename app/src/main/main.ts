@@ -815,6 +815,8 @@ ipcMain.handle('lmx:videoPrefs', (e, p: unknown) => {
       } catch (err) {
         engine?.send({ type: 'cancel', id });
         return { error: err instanceof Error ? err.message : String(err) };
+      } finally {
+        owners.delete(id);
       }
     });
 
