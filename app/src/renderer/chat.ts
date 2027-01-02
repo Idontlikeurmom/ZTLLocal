@@ -658,7 +658,7 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     const cur = model();
     const curOn = !!cur && isOn(cur.id);
     pickerMenu.replaceChildren(
-      cur && haveModel()
+      cur && haveModel() && cloudCfg.provider === 'local'
         ? h('button', { class: 'ctl-item power', type: 'button', disabled: loading || answering(), onclick: () => { closePicker(); if (curOn) unloadModel(cur.id); else loadModel(cur.id); } }, icon('power', 14), curOn ? `Unload ${short(cur)}` : `Load ${short(cur)} now`)
         : h('span', null),
       ...modelPicks(closePicker, false),
@@ -682,13 +682,11 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     }
     const bot = botHere();
     if (!bot && cloudCfg.provider !== 'local') {
-    if (cloudCfg.provider !== 'local') {
       void window.lmx.providerSettings({ provider: 'local', model: '' }).then((saved) => {
         if (saved && !saved.error) { cloudCfg = saved; ctx.modelId = id; store.save('model', id); renderAll(); }
         else toast(saved?.error ?? 'Could not switch to a local model.');
       });
       return;
-    }
     }
     if (bot) {
       bot.model = id;
@@ -717,8 +715,9 @@ export function runMain(root: HTMLElement, ctx: MainCtx, onRescan: () => void): 
     window.dispatchEvent(new CustomEvent('lmx:picked', { detail: qwenPicked() }));
     const have = haveModel();
     const on = !!m && isOn(m.id);
-    const state = loading ? 'loading' : on ? 'on' : 'off';
-    const modelChip = h('button', { class: `chip ctl-model ${on ? 'live' : ''}`, type: 'button', title: !have ? 'Not downloaded yet' : loading ? 'Loading…' : on ? 'Loaded · click to switch or unload' : 'Not loaded · loads on first message', onclick: () => (pickerMenu.classList.contains('hidden') ? openPicker() : closePicker()) },
+    const cloudActive = cloudCfg.provider !== 'local';
+    const state = cloudActive ? 'on' : loading ? 'loading' : on ? 'on' : 'off';
+    const modelChip = h('button', { class: `chip ctl-model ${on || cloudActive ? 'live' : ''}`, type: 'button', title: cloudActive ? `Cloud model via ${cloudCfg.provider}; context up to ${ctxLabel(ctxMax())}` : !have ? 'Not downloaded yet' : loading ? 'Loading…' : on ? 'Loaded · click to switch or unload' : 'Not loaded · loads on first message', onclick: () => (pickerMenu.classList.contains('hidden') ? openPicker() : closePicker()) },
       h('span', { class: `chip-dot ${state}` }), h('span', { class: 'chip-text' }, m ? withBits(short(m), on ? loadedVariant ?? variantOf(m.id) : variantOf(m.id)) : short(m)), icon('chevron', 13));
     const tooSmall = (s: number) => isVideoChat() && s < VIDEO_MIN_CTX;
     const ctxSel = select(
